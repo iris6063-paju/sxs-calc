@@ -109,6 +109,40 @@ const casts = (r, P, name) => r.events.filter((e) => e.e === 'cast' && (!name ||
   const med = ratios[Math.floor(ratios.length / 2)];
   ok(ratios.length >= 3 && Math.abs(med - 0.65) < 0.03, `burning-ground falloff: 2nd burn in a burst ≈ 65% of the 1st (median ${med && med.toFixed(3)} over ${ratios.length})`);
 }
+// the falloff counts within one turn ("in one turn", the game's Burn text): the boss's first burn at the start of its
+// own turn, right after the caster's burst, is whole again; and a new burn on a grid replaces the old one
+{
+  const boss = ALL_MOBS.find((m) => m.k === '3613|2');
+  const ratios = []; let dup = 0, cells = 0;
+  for (let seed = 1; seed <= 16; seed++) {
+    const { P, r } = run([[hero([10070])], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 10);
+    const ev = r.events, on = new Map();
+    let cur = null, first = null;
+    for (let i = 0; i < ev.length; i++) {
+      const e = ev[i];
+      if (e.e === 'trap' && e.burn && !e.web) { if (e.on) { const k = e.x + ',' + e.y; if ([...on.values()].includes(k)) dup++; on.set(e.id, k); cells++; } }
+      else if (e.e === 'trap' && !e.on) on.delete(e.id);
+      if (e.e === 'turn') { cur = e.u; if (e.u === 0) first = null; }
+      if (!(e.e === 'cast' && e.n === '작열')) continue;
+      const h = ev[i + 1]; if (!h || h.e !== 'hit' || h.k !== 0) continue;
+      if (cur === 0) { if (!first) first = h; continue; }
+      if (first && cur === P.units.findIndex((u) => u.kind === 'mob') && h.t === first.t) { ratios.push(h.d / first.d); first = null; }
+    }
+  }
+  ratios.sort((a, b) => a - b);
+  const med = ratios[Math.floor(ratios.length / 2)];
+  ok(ratios.length >= 3 && Math.abs(med - 1) < 0.05, `the boss's first burn at its own turn start is whole again (median ${med && med.toFixed(3)} of the caster-turn 1st, over ${ratios.length})`);
+  // a caster that outlives the boss's opening casts Meteoric Flames again while its last burning cells still stand
+  for (let seed = 1; seed <= 16; seed++) {
+    const { r } = run([[hero([10070], { hp: b.hp * 3000 })], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 12);
+    const on = new Map();
+    for (const e of r.events) {
+      if (e.e === 'trap' && e.on && e.burn && !e.web) { const k = e.x + ',' + e.y; if ([...on.values()].includes(k)) dup++; on.set(e.id, k); cells++; }
+      else if (e.e === 'trap' && !e.on) on.delete(e.id);
+    }
+  }
+  ok(cells > 0 && dup === 0, `a new burn replaces the old one on the same grid (${cells} burning cells, ${dup} doubled)`);
+}
 // Wind Blade Spiral: Laceration (40%, 1 turn) — the holder takes the caster's Wind DMG each time it moves
 {
   let lac = 0, onMove = 0;

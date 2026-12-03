@@ -1459,7 +1459,7 @@ export function simulate(P, seed, log) {
     // enemy Thunder Judgment reacts to this cast
     for (const f of U) if (f.alive && u.alive && !B.over && f.team !== u.team && f.ch && f.ch.thunder && dUU(f, u) <= 5 && rnd() < f.ch.thunder.p) hit(f, u, f.ch.thunder.coef, f.ch.thunder.flat, 'light', { noProc: 1, noReact: 1 });
     if (s.burn && u.alive && !B.over) placeBurn(u, s, n, pl);
-    if (s.el === 'fire' && u.ch && u.ch.wildfire && u.alive && !B.over && rnd() < u.ch.wildfire.p) burnCells(u, around(pl.ax, pl.ay, 1, true), u.ch.wildfire.coef, u.ch.wildfire.flat, 3);
+    if (s.el === 'fire' && u.ch && u.ch.wildfire && u.alive && !B.over && rnd() < u.ch.wildfire.p) burnCells(u, around(pl.ax, pl.ay, 1, true), u.ch.wildfire.coef, u.ch.wildfire.flat, 3, 'wildfire');
     petProc(u, targets);
   }
   /** Fantomon support skill that follows the owner's damaging technique */
@@ -1686,7 +1686,7 @@ export function simulate(P, seed, log) {
       case 'burn': // Wildfire: burning cells around the caster, which then backs off
         if (!near(fx.r + 1)) return false;
         open(); label([]);
-        burnCells(u, around(u.x, u.y, fx.r, true), k.n.coef, 0, fx.life);
+        burnCells(u, around(u.x, u.y, fx.r, true), k.n.coef, 0, fx.life, s.id);
         if (fx.retreat && !has(u, 'immob')) retreatMove(u, fx.retreat);
         return true;
       case 'aura': // Perpetual Stillwater: Ghostly Seas on the caster (enemies near it are struck at their turn start)
@@ -1760,12 +1760,18 @@ export function simulate(P, seed, log) {
   function placeBurn(u, s, n, pl) {
     const cells = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = pl.ax + dx, y = pl.ay + dy; if (x >= 0 && y >= 0 && x < W && y < H && rnd() < s.burn.p) cells.push([x, y]); }
-    for (const [x, y] of cells) {
-      const t = { id: ++B.trapN, burn: 1, x, y, team: u.team, src: u.id, coef: n.tc || 0, flat: n.tf || 0, life: s.burn.t, seen: new Set() };
-      B.traps.push(t); if (ev) ev.push({ e: 'trap', id: t.id, x, y, team: u.team, on: 1, burn: 1 });
-      // an enemy already standing there burns at once (onStart)
-      const o = occ[y * W + x]; if (o >= 0 && U[o].alive && U[o].team !== u.team) burnHit(t, U[o]);
+    for (const [x, y] of cells) layBurn(u, x, y, n.tc || 0, n.tf || 0, s.burn.t, s.id);
+  }
+  /** one burning cell (sk: the skill that lays it). The game's Burn text: "On the same grid, the newly inflicted Burn
+   *  will replace the old one", and an enemy already standing there burns at once (trigger 1, onStart) */
+  function layBurn(u, x, y, coef, flat, life, sk) {
+    for (let i = B.traps.length - 1; i >= 0; i--) {
+      const o = B.traps[i];
+      if (o.burn && !o.web && o.x === x && o.y === y) { B.traps.splice(i, 1); if (ev) ev.push({ e: 'trap', id: o.id, on: 0 }); }
     }
+    const t = { id: ++B.trapN, burn: 1, x, y, team: u.team, src: u.id, sk, coef, flat, life, seen: new Set() };
+    B.traps.push(t); if (ev) ev.push({ e: 'trap', id: t.id, x, y, team: u.team, on: 1, burn: 1 });
+    const o = occ[y * W + x]; if (o >= 0 && U[o].alive && U[o].team !== u.team) burnHit(t, U[o]);
   }
   /** skill 11600 from the burning cell: once per unit and per its own turn */
   function burnHit(t, f) {
@@ -1773,12 +1779,18 @@ export function simulate(P, seed, log) {
     const a = U[t.src]; if (!a) return;
     // burning ground, or a monster's web (Hunter's Trap: Water DMG, a chance to Immobilize)
     if (ev) ev.push({ e: 'cast', u: a.id, n: t.name || '작열', el: t.el || 'fire', tg: [f.id], ax: t.x, ay: t.y, sh: 'S', ar: 0, pet: 1 });
-    // burning ground (not a web): its hit carries status 24102, falloff 35% from the 2nd hit on the same unit, at most 3
-    // steps (×0.65 / ×0.4225 / ×0.2746), counted until that unit's turn ends — a large body on several burning cells,
-    // or a unit burnt again before it acts, takes less
-    const k = t.web ? 0 : f.burnN || 0;
+    // burning ground (not a web): its hit carries status 24102 (falloff 35%, at most 3 steps). The game's Burn text:
+    // "Multiple instances of Burn DMG from the same skill by the same caster in one turn are reduced by 35%
+    // successively, up to 3 times" — so the count is per caster and skill, and starts again with every turn
+    // (×1 / ×0.65 / ×0.4225 / ×0.2746). A large body on several burning cells takes less; the burn at the start
+    // of its own turn is a new turn, so its first one is whole.
+    let k = 0, fk = null;
+    if (!t.web) {
+      if (!f.burnC || f.burnC.seq !== B.turnSeq) f.burnC = { seq: B.turnSeq };
+      fk = `${t.src}:${t.sk || 0}`; k = f.burnC[fk] || 0;
+    }
     const d = hit(a, f, t.coef, t.flat, t.el || 'fire', { noProc: 1, noReact: 1, mult: Math.pow(0.65, Math.min(3, k)) });
-    if (!t.web && d > 0) f.burnN = k + 1;
+    if (fk && d > 0) f.burnC[fk] = k + 1;
     if (t.eff && f.alive) for (const e of t.eff) tryStatus(a, f, e);
   }
   function burnCheck(u) {
@@ -1796,13 +1808,8 @@ export function simulate(P, seed, log) {
   /** cells within r (Manhattan, or a square when sq) around a point, on the board */
   const around = (x, y, r, sq) => { const o = []; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (!sq && Math.abs(dx) + Math.abs(dy) > r) continue; const cx = x + dx, cy = y + dy; if (cx >= 0 && cy >= 0 && cx < W && cy < H) o.push([cx, cy]); } return o; };
   /** burning ground on cells (Flaming Path, Raging Wildfire): the same ground as Meteoric Flames, the charm's numbers */
-  function burnCells(u, cells, coef, flat, life) {
-    for (const [x, y] of cells) {
-      if (B.traps.some((t) => t.burn && t.x === x && t.y === y && t.team === u.team)) continue;
-      const t = { id: ++B.trapN, burn: 1, x, y, team: u.team, src: u.id, coef, flat, life, seen: new Set() };
-      B.traps.push(t); if (ev) ev.push({ e: 'trap', id: t.id, x, y, team: u.team, on: 1, burn: 1 });
-      const o = occ[y * W + x]; if (o >= 0 && U[o].alive && U[o].team !== u.team) burnHit(t, U[o]);
-    }
+  function burnCells(u, cells, coef, flat, life, sk) {
+    for (const [x, y] of cells) layBurn(u, x, y, coef, flat, life, sk);
   }
   function chRipple(t) {
     const c = t.ch.ripple; pvLabel(t, '웨이브 임팩트');
@@ -1863,7 +1870,7 @@ export function simulate(P, seed, log) {
     // Frost Guard: Icebound ends at the start of the turn with a heal
     const ice = u.st.findIndex((x) => x.ice); if (ice >= 0) { removeStatus(u, ice); recalc(u); heal(u, u, u.hpMax * c.frostGuard.healPct + c.frostGuard.healFlat, chR(u, 'frostGuard')); }
     // Flaming Path: 30% at turn start — burning ground on the cells within 1 grid
-    if (c.burnAura && rnd() < c.burnAura.p) burnCells(u, around(u.x, u.y, 1), c.burnAura.coef, c.burnAura.flat, 3);
+    if (c.burnAura && rnd() < c.burnAura.p) burnCells(u, around(u.x, u.y, 1), c.burnAura.coef, c.burnAura.flat, 3, 'burnAura');
     // Oath of Vigil: the ally with the lowest HP share is guarded until this unit's next turn
     if (c.vigil) { for (const f of U) if (f.vigilBy === u.id) f.vigilBy = null; const al = U.filter((f) => f.alive && f.team === u.team && f !== u && f.kind === 'hero'); if (al.length) al.reduce((b, f) => (f.hp / f.hpMax < b.hp / b.hpMax ? f : b), al[0]).vigilBy = u.id; }
     // Mantra of Blessings / Falling Dark Star: until this unit's next turn
@@ -1886,7 +1893,7 @@ export function simulate(P, seed, log) {
   /** after an active move: the mover's Flaming Heel / Flaming Path, and enemies' Repelling Wind it stepped into */
   function chMoved(u, from) {
     if (u.ch && u.ch.flamingHeel) { const c = u.ch.flamingHeel; const tg = U.filter((f) => f.alive && f.team !== u.team && dUU(f, u) <= c.r); if (tg.length) { pvLabel(u, '불꽃 발걸음'); for (const f of tg) { hit(u, f, c.coef, c.flat, 'fire', { noProc: 1, noReact: 1 }); if (B.over) return; } } }
-    if (u.ch && u.ch.burnAura && u.alive && rnd() < u.ch.burnAura.p) burnCells(u, around(u.x, u.y, 1), u.ch.burnAura.coef, u.ch.burnAura.flat, 3);
+    if (u.ch && u.ch.burnAura && u.alive && rnd() < u.ch.burnAura.p) burnCells(u, around(u.x, u.y, 1), u.ch.burnAura.coef, u.ch.burnAura.flat, 3, 'burnAura');
     for (const g of U) {
       if (!u.alive || B.over) return;
       if (!g.alive || g.team === u.team || !g.ch || !g.ch.repel) continue;
@@ -2210,8 +2217,6 @@ export function simulate(P, seed, log) {
     for (const c of U) if (c.clone && c.alive && c.owner === u.id && --c.life <= 0) dismiss(c);
     // a summon's lifespan counts its own turn ends (StatusEndComponent.RemoveApplyEntity)
     if (u.sum && !u.clone && u.alive && --u.life <= 0) { dismiss(u); return; }
-    // the burning-ground falloff count (status 24102) clears when the burnt unit's own turn ends
-    u.burnN = 0;
     // end of turn: expire statuses
     if (u.alive) {
       let ch = 0;
