@@ -1773,7 +1773,12 @@ export function simulate(P, seed, log) {
     const a = U[t.src]; if (!a) return;
     // burning ground, or a monster's web (Hunter's Trap: Water DMG, a chance to Immobilize)
     if (ev) ev.push({ e: 'cast', u: a.id, n: t.name || '작열', el: t.el || 'fire', tg: [f.id], ax: t.x, ay: t.y, sh: 'S', ar: 0, pet: 1 });
-    hit(a, f, t.coef, t.flat, t.el || 'fire', { noProc: 1, noReact: 1 });
+    // burning ground (not a web): its hit carries status 24102, falloff 35% from the 2nd hit on the same unit, at most 3
+    // steps (×0.65 / ×0.4225 / ×0.2746), counted until that unit's turn ends — a large body on several burning cells,
+    // or a unit burnt again before it acts, takes less
+    const k = t.web ? 0 : f.burnN || 0;
+    const d = hit(a, f, t.coef, t.flat, t.el || 'fire', { noProc: 1, noReact: 1, mult: Math.pow(0.65, Math.min(3, k)) });
+    if (!t.web && d > 0) f.burnN = k + 1;
     if (t.eff && f.alive) for (const e of t.eff) tryStatus(a, f, e);
   }
   function burnCheck(u) {
@@ -2205,6 +2210,8 @@ export function simulate(P, seed, log) {
     for (const c of U) if (c.clone && c.alive && c.owner === u.id && --c.life <= 0) dismiss(c);
     // a summon's lifespan counts its own turn ends (StatusEndComponent.RemoveApplyEntity)
     if (u.sum && !u.clone && u.alive && --u.life <= 0) { dismiss(u); return; }
+    // the burning-ground falloff count (status 24102) clears when the burnt unit's own turn ends
+    u.burnN = 0;
     // end of turn: expire statuses
     if (u.alive) {
       let ch = 0;

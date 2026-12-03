@@ -90,6 +90,25 @@ const casts = (r, P, name) => r.events.filter((e) => e.e === 'cast' && (!name ||
   }
   ok(tiles > 0 && burns > 0, `burning ground: ${tiles} tiles and ${burns} burns in ${fights} fights`);
 }
+// burning-ground falloff (status 24102 on skill 11600's hit): a 2×2 boss on several new burning cells takes the 2nd
+// burn of the same burst at 65% of the 1st (35% less per further hit, at most 3 steps, until its turn ends)
+{
+  const boss = ALL_MOBS.find((m) => m.k === '3613|2');
+  const ratios = [];
+  for (let seed = 1; seed <= 16; seed++) {
+    const { P, r } = run([[hero([10070])], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 10);
+    const ev = r.events;
+    for (let i = 0; i < ev.length; i++) {
+      if (!(ev[i].e === 'cast' && ev[i].n === '유성 낙하')) continue;
+      const burst = [];
+      for (let j = i + 1; j < ev.length && ev[j].e !== 'turn'; j++) if (ev[j].e === 'hit' && ev[j].el === 'fire' && ev[j - 1].e === 'cast' && ev[j - 1].n === '작열') burst.push(ev[j]);
+      if (burst.length >= 2 && burst[0].k === 0 && burst[1].k === 0 && burst[0].t === burst[1].t) ratios.push(burst[1].d / burst[0].d);
+    }
+  }
+  ratios.sort((a, b) => a - b);
+  const med = ratios[Math.floor(ratios.length / 2)];
+  ok(ratios.length >= 3 && Math.abs(med - 0.65) < 0.03, `burning-ground falloff: 2nd burn in a burst ≈ 65% of the 1st (median ${med && med.toFixed(3)} over ${ratios.length})`);
+}
 // Wind Blade Spiral: Laceration (40%, 1 turn) — the holder takes the caster's Wind DMG each time it moves
 {
   let lac = 0, onMove = 0;
