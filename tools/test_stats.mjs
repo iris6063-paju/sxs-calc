@@ -1,5 +1,5 @@
 // Character Stats screen rules: node tools/test_stats.mjs
-import { heroBase, prepare, simulate, ALL_MOBS, statBases, rankBaseAt } from '../js/engine.js';
+import { heroBase, prepare, simulate, ALL_MOBS, statBases, rankBaseAt, mobBaseAt, charmFixed } from '../js/engine.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
@@ -32,14 +32,18 @@ const hits = (h, seed = 3) => { const P = prepare({ mode: 'pve', roundCap: 4, te
 {
   ok(statBases(L, 'Saint1').eff === 112896 && statBases(L).eff > 0, 'Effect base: Master I 112,896, by level without a rank');
 }
-// past the sub-rank's level cap the bases grow with the level (the level table without its step at Lv101): the game's
-// stats screen for 숙련 III at Lv116, Crit Rate 14.3% + 5,690 with 마력격류 rank 15 (+20%), shows 69%
+// the bases are the rank family's table at the shown level (purrwikimania rankbases.json): the game's stats screen for
+// 숙련 III at Lv116, Crit Rate 14.3% + 5,690 with 마력격류 rank 15 (+20% + 5,230), shows 69%: 14.3 + 20 + 10,920 ÷ 31,431
 {
-  ok(statBases(100, 'Silver3').val === 8927 && statBases(L, 'Gold3').val === 99040 && rankBaseAt('Gold1', 105, 2) === 69975, 'up to the level cap: the sub-rank base');
+  ok(statBases(100, 'Silver3').val === 8927 && statBases(L, 'Gold3').val === 99040 && rankBaseAt('Gold1', 105, 2) === 58709 && rankBaseAt('Gold1', 110, 2) === 69975, 'the family table: the sub-rank base at its cap, its own row below it (Gold1 Lv105 58,709)');
+  ok(statBases(116, 'Silver3').val === 31431 && rankBaseAt('Silver3', 116, 0) === 38685 && rankBaseAt('Silver3', 116, 6) === 2040, '숙련 III Lv116: Crit base 31,431, mastery 38,685, ProSkill 2,040');
+  const fx = charmFixed(10554, 'CritRatePercentValue', 15, 'Silver3', 116);
+  ok(Math.abs(fx - 5230) < 1, `마력격류 r15 at 숙련 III Lv116: + ${fx.toFixed(1)} (game 5,230)`);
   const u = prepare({ mode: 'pve', roundCap: 2, teams: [[hero({ level: 116, rank: 'Silver3', critRate: 14.3, critRateV: 5690, charms: [{ id: 10554, rank: 15 }] })], [foe]] }).units[0];
   ok(Math.abs(u.critRate - 0.69) < 0.005, `숙련 III Lv116: 14.3% + 5,690 + 마력격류 20% = ${(u.critRate * 100).toFixed(1)}% (game 69%)`);
-  const boss = Math.round(rankBaseAt('Silver3', 130, 0));
-  ok(boss === 24323 && Math.round(rankBaseAt('Silver3', 130, 1)) === 8935, `숙련 III at Lv130 (도가니 boss): mastery base ${boss}, affinity base ${Math.round(rankBaseAt('Silver3', 130, 1))}`);
+  // monsters keep the level table without its rank-group steps (mobBaseAt): it meets the game's 신수 시련 damage
+  const boss = Math.round(mobBaseAt('Silver3', 130, 0));
+  ok(boss === 24323 && Math.round(mobBaseAt('Silver3', 130, 1)) === 8935 && rankBaseAt('Silver3', 130, 0) === 50416, `숙련 III boss at Lv130 (신수 시련): mastery base ${boss}, affinity base ${Math.round(mobBaseAt('Silver3', 130, 1))} (family table 50,416)`);
 }
 console.log(bad ? `FAILURES: ${bad}` : 'all stats-screen tests passed');
 process.exit(bad ? 1 : 0);

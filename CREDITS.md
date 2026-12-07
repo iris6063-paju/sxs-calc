@@ -10,6 +10,7 @@
   피해 계산 순서, 속도(행동 간격), 치명 · 막기, 원소 배율, 레벨 보정, 팀 전투 규칙, 스킬 계수 · 레벨 기준표, 적 능력치 · 층 구성,
   몹 스킬과 몹 · 보스 비전(패시브) 71종의 설명(`tools/passives.mjs` 의 전투 모델과 한국어 번역 이름은 이 설명을 바탕으로 이 프로젝트에서 만든 것입니다),
   판타몬 19종의 지원 · 실체화 스킬 · 비전 설명과 품질별 수치(`/pets`; `tools/pets_fx.mjs` 의 전투 모델과 한국어 번역도 이 프로젝트에서 만든 것입니다).
+  랭크 계열별 레벨 기준값(`/assets/rankbases.json`)과 비법 · 전투 스킬 고정 수치의 레벨 곡선(`/assets/curves.json`, 스킬 페이지의 품질 배율 · 곡선 번호)을 `tools/build_lvdata.mjs` 로 `js/lvdata.js` 에 옮겼습니다(수치만, 2026-12-07).
   `js/gamedata.js` 의 수치는 이 사이트가 정리한 표에서 계산기에 필요한 부분(직업 18종의 전투스킬, 판타지아 등반 4개 지역)을 추려 변환한 것입니다.
 - **Purrwikimania 레이드 보스 시뮬레이터 자료** — https://www.purrwikimania.com/combat/boss
   신수 6종 · 혼돈의 폭군의 몸체 크기(게임의 BodyRangeInfos: 4×4 / 5×5), 다단 히트 스킬의 타격 구역(HitCfg 칸 목록, `tools/hitparts.mjs`),

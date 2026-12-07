@@ -1,5 +1,5 @@
 // PvP damage: the defender's rank divisors, Beauty of Balance I / II, PvP rates on heals: node tools/test_pvp.mjs
-import { heroBase, prepare, simulate, pvpGovernor, subOfLevel } from '../js/engine.js';
+import { heroBase, prepare, simulate, pvpGovernor, subOfLevel, rankBaseAt } from '../js/engine.js';
 import { PVPR, RANK_BASE } from '../js/gamedata2.js';
 
 let bad = 0;
@@ -11,14 +11,16 @@ const hero = (L, o = {}) => { const b = heroBase(L); return { kind: 'hero', uid:
 const firstHit = (setup, seed = 1) => { const P = prepare(setup); const r = simulate(P, seed, true); const e = r.events.find((x) => x.e === 'hit' && x.a === 0 && x.t === 1 && x.d > 0); return { P, d: e ? e.d : 0 }; };
 const duel = (a, b, o = {}) => ({ mode: 'pvp', roundCap: 3, pvpBalance: false, teams: [[{ ...a, cell: [10, 9] }], [{ ...b, cell: [10, 13] }]], ...o });
 
-// 1. the defender's rank: (ATK × coef ÷ (1 + PlayerSkill) + flat) × ATK/(ATK+DEF) ÷ (1 + ProSkill)
+// 1. the defender's rank: (ATK × coef ÷ (1 + PlayerSkill) + flat) × ATK/(ATK+DEF) ÷ (1 + ProSkill), the pair its rank
+//    family's table holds at its level (a Blackiron3 at Lv140 reads the family's last row, Lv60: ProSkill 500)
+const sdr = (sr, L) => (1 + rankBaseAt(sr, L, 5) / 10000) * (1 + rankBaseAt(sr, L, 6) / 10000);
 {
   const L = 140;
   const lo = firstHit(duel(hero(L), hero(L, { rank: 'Blackiron3' }))).d, hi = firstHit(duel(hero(L), hero(L, { rank: 'Saint1' }))).d;
-  const want = (1 + RANK_BASE.Saint1[5] / 10000) * (1 + RANK_BASE.Saint1[6] / 10000);
+  const want = sdr('Saint1', L) / sdr('Blackiron3', L);
   ok(lo > 0 && near(lo / hi, want), `Saint1 defender takes ÷${(lo / hi).toFixed(3)} of an unranked one (game: ÷${want.toFixed(3)})`);
   const L2 = 200, g = firstHit(duel(hero(L2), hero(L2, { rank: 'Godtouched1_1' }))).d, n0 = firstHit(duel(hero(L2), hero(L2, { rank: 'Norank' }))).d;
-  ok(near(n0 / g, 1.385 * 2.76), `Godtouched defender ÷${(n0 / g).toFixed(2)} (÷1.385 · ÷2.76)`);
+  ok(near(n0 / g, sdr('Godtouched1_1', L2) / sdr('Norank', L2)), `Godtouched defender ÷${(n0 / g).toFixed(2)} (÷1.385 · ÷2.76 over the Norank table's ÷1.05)`);
   // no rank set: the lowest sub-rank of the level
   ok(subOfLevel(40) === 'Blackiron3' && subOfLevel(101) === 'Gold1' && subOfLevel(400) === 'Demigod3_3', `no rank: level 40 → ${subOfLevel(40)}, 101 → ${subOfLevel(101)}`);
 }

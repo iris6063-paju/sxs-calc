@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS, MAXLV } from './gamedata.js';
-import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, prepare, pvpGovernor, mobHitCoef } from './engine.js';
+import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef } from './engine.js';
 import { createStage, GROUND_LIST } from './scene.js';
 import { ST_KO } from './status.js';
 import { loadSheets, designOf, sheet, sheetURL, faceIndex } from './sheets.js';
@@ -255,73 +255,83 @@ const STAT_KO = { critRate: '치명타율', blockRate: '막기율', critDmg: '�
 const FLAT_KO = { atk: '공격력', def: '방어력', hp: '생명력', spd: '속도', mastery: '원소 마스터리', phyMastery: '물리 마스터리', res: '원소 저항', effHit: '효과 적중' };
 const UP_KO = { perDebuff3: '대상 디버프 1종당(최대 3)', vsDebuffed: '이상 상태·디버프 대상에게', perLost15: '잃은 생명 15%당(최대 5)', tgtLost15: '대상이 잃은 생명 15%당(최대 5)', tgtAbove70: '생명 70% 초과 대상에게', singleHit: '단일 대미지 전투 스킬', fewFoes: '2칸 내 적 3명 이하일 때', turn3: '3번째 턴부터 턴마다(최대 3)', perCast4: '전투 스킬 4회마다(최대 3)', eye: '피격 1회당(최대 10) 다음 공격' };
 const RED_KO = { perLost15: '잃은 생명 15%당(최대 5)', manyFoes: '2칸 내 적 4명 이상일 때', always: '항상', attackerDebuffed: '공격자가 이상 상태·디버프면', stone: '피격 1회당(최대 9, 1턴)', vsTaunted: '도발된 적에게서' };
-function charmTags(c, rank) {
+/** the level and sub-rank a hero's Charm and Technique numbers are read at */
+const heroLv = (u) => ({ level: u.level, sub: u.rank || subOfLevel(u.level || 1) });
+/* a Charm's tags. With the hero (h: level, sub-rank) the fixed part the game adds is shown next to the percent, as the
+   game's card does ("치명타율 +20% + 5,230"): it grows with the hero's sub-rank family and level */
+function charmTags(c, rank, h) {
   if (!c.fx) return tag('⚠ 시뮬 미반영', 'warn');
   const q = [0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4][Math.min(22, rank - 1)] ?? 5, t = [];
   const pc = (a) => (Array.isArray(a) ? (+a[q]).toFixed(1).replace(/\.0$/, '') + '%' : '');
+  const fv = (k) => (h ? charmFixed(c.id, k, rank, h.sub, h.level) : 0), num = (v) => Math.round(v).toLocaleString('en-US');
+  const pf = (k, sg = '+') => { const v = fv(k); return v >= 0.5 ? ` ${sg} ${num(v)}` : ''; };
+  const dmP = () => (c.c ? c.c[q] + '%' : '') + pf('SkillFixedAttack1'), dotP = () => (c.c ? ` · 턴마다 ${c.c[q]}%${pf('SkillFixedAttack1')}` : '');
+  const hlP = () => { const v = (c.hv ? c.hv[q] + '%' : '') + pf('SkillFixedCure'); return v ? ' ' + v.trim() : ''; };
+  const up = (k) => { const v = fv(k); return v >= 0.5 ? '+' + num(v) : '증가'; };
+  const RED = 'ST:FixedStatusDmgReduce', ADD = 'ST:FixedStatusDmgAdd';
   for (const f of c.fx) {
     switch (f[0]) {
-      case 'stat': t.push(tag(`${STAT_KO[f[1]]} +${pc(f[2])}`)); break;
-      case 'flat': t.push(tag(`${FLAT_KO[f[1]]} 증가`)); break;
-      case 'aff': t.push(tag(`${EL[f[1]].ko} 원소 친화력 증가`)); break;
-      case 'harmony': t.push(tag('장착 전투 스킬 원소 1종당 원소 마스터리')); break;
-      case 'proc': t.push(tag(`${f[1] === 'crit' ? '치명타 시' : Math.round(f[2] * 100) + '% 확률'} 추가 ${EL[f[3]].ko} 대미지 ${c.c ? c.c[q] + '%' : ''}${f[4] ? ' · 주변 ' + f[4] + '칸' : ''}`)); break;
-      case 'inflict': t.push(tag(`${EL[f[3]] ? EL[f[3]].ko + ' 대미지 시 ' : ''}${Math.round(f[1] * 100)}% ${effName(f[2])}${f[2].k === 'dot' && c.c ? ` · 턴마다 ${c.c[q]}%` : ''}`)); break;
-      case 'react': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시 ' + Math.round(f[2] * 100) + '%'} 반격 ${c.c ? c.c[q] + '%' : ''}${f[4] === 'def' ? '(방어력 기반)' : ''}`)); break;
-      case 'reactInflict': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시'} 공격자에게 ${effName(f[2])}${f[2].k === 'dot' && c.c ? ` · 턴마다 ${c.c[q]}%` : ''}`)); break;
-      case 'ls': t.push(tag(`생명 흡수 ${pc(f[1])}`)); break;
-      case 'dmgUp': t.push(tag(`${UP_KO[f[1]]} 대미지 +${pc(f[2])}`)); break;
-      case 'dmgRed': t.push(tag(`${RED_KO[f[1]]} 받는 대미지 −${pc(f[2])}`)); break;
-      case 'shield': t.push(tag(`${f[1] === 'pre' ? '전투 시작 전' : '생명 50% 미만 시'} 실드 (${f[2] === 'hp' ? '최대 생명력' : '방어력'}의 ${pc(f[3])})`)); break;
-      case 'soulProt': t.push(tag('현재 생명력 50%를 실드로 전환')); break;
-      case 'soulfire': t.push(tag(`현재 생명력 50% 소모 · 받는 대미지 −${pc(f[1])}`)); break;
-      case 'undying': t.push(tag('치명적인 대미지 1회 생명 1로 생존 + 치유')); break;
-      case 'regen': t.push(tag(`턴 시작 시 치유 ${c.hv ? c.hv[q] + '%' : ''}`)); break;
-      case 'critHeal': t.push(tag('치명타 대미지 시 치유')); break;
-      case 'atkUpShielded': t.push(tag(`실드 보유 시 공격력 +${pc(f[1])}`)); break;
-      case 'spdKill': t.push(tag(`처치마다 속도 +${pc(f[1])} (최대 4)`)); break;
-      case 'critStack': t.push(tag(`${EL[f[1]].ko} 원소 전투 스킬마다 치명타율 +${pc(f[2])} (최대 8)`)); break;
-      case 'defIgnore': t.push(tag(`방어력 무시 ${pc(f[1])}`)); break;
+      case 'stat': t.push(tag(`${STAT_KO[f[1]]} +${pc(f[2])}${pf(STAT_FIX[f[1]][0])}`)); break;
+      case 'flat': t.push(tag(`${FLAT_KO[f[1]]} ${up(FLAT_KEY[f[1]])}`)); break;
+      case 'aff': t.push(tag(`${EL[f[1]].ko} 원소 친화력 ${up(f[1][0].toUpperCase() + f[1].slice(1) + 'DamageAdd')}`)); break;
+      case 'harmony': t.push(tag(`장착 전투 스킬 원소 1종당 원소 마스터리 ${up('ST:ElementMaster')}`)); break;
+      case 'proc': t.push(tag(`${f[1] === 'crit' ? '치명타 시' : Math.round(f[2] * 100) + '% 확률'} 추가 ${EL[f[3]].ko} 대미지 ${dmP()}${f[4] ? ' · 주변 ' + f[4] + '칸' : ''}`)); break;
+      case 'inflict': t.push(tag(`${EL[f[3]] ? EL[f[3]].ko + ' 대미지 시 ' : ''}${Math.round(f[1] * 100)}% ${effName(f[2])}${f[2].k === 'dot' ? dotP() : ''}`)); break;
+      case 'react': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시 ' + Math.round(f[2] * 100) + '%'} 반격 ${dmP()}${f[4] === 'def' ? '(방어력 기반)' : ''}`)); break;
+      case 'reactInflict': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시'} 공격자에게 ${effName(f[2])}${f[2].k === 'dot' ? dotP() : ''}`)); break;
+      case 'ls': t.push(tag(`생명 흡수 ${pc(f[1])}${pf('ST:FixedSuckHp')}`)); break;
+      case 'dmgUp': t.push(tag(`${UP_KO[f[1]]} 대미지 +${pc(f[2])}${pf(ADD)}`)); break;
+      case 'dmgRed': t.push(tag(`${RED_KO[f[1]]} 받는 대미지 −${pc(f[2])}${pf(RED, '−')}`)); break;
+      case 'shield': t.push(tag(`${f[1] === 'pre' ? '전투 시작 전' : '생명 50% 미만 시'} 실드 (${f[2] === 'hp' ? '최대 생명력' : '방어력'}의 ${pc(f[3])}${pf('ST:SkillFixedShield')})`)); break;
+      case 'soulProt': t.push(tag(`현재 생명력 50%를 실드로 전환${pf('ST:SkillFixedShield')}`)); break;
+      case 'soulfire': t.push(tag(`현재 생명력 50% 소모 · 받는 대미지 −${pc(f[1])}${pf(RED, '−')}`)); break;
+      case 'undying': t.push(tag(`치명적인 대미지 1회 생명 1로 생존 + 치유${hlP()}`)); break;
+      case 'regen': t.push(tag(`턴 시작 시 치유${hlP()}`)); break;
+      case 'critHeal': t.push(tag(`치명타 대미지 시 치유${hlP()}`)); break;
+      case 'atkUpShielded': t.push(tag(`실드 보유 시 공격력 +${pc(f[1])}${pf('ST:FixedAttack')}`)); break;
+      case 'spdKill': t.push(tag(`처치마다 속도 +${pc(f[1])}${pf('ST:FixedSpeed')} (최대 4)`)); break;
+      case 'critStack': t.push(tag(`${EL[f[1]].ko} 원소 전투 스킬마다 치명타율 +${pc(f[2])}${pf('ST:CritRatePercentValue')} (최대 8)`)); break;
+      case 'defIgnore': t.push(tag(`방어력 무시 ${pc(f[1])}${pf('ST:FixedStatusIgnoreDefence')}`)); break;
       case 'rapidCast': t.push(tag('전투 시작 전 쿨다운 1턴 감소')); break;
-      case 'ironFort': t.push(tag(`전투 시작 전 아군 방어력 +${pc(f[1])}(내 방어력 기준)`)); break;
+      case 'ironFort': t.push(tag(`전투 시작 전 아군 방어력 +${pc(f[1])}${pf('ST:StatusFixedAdd2')}(내 방어력 기준)`)); break;
       case 'aura': t.push(tag('2칸 내에서 턴을 마친 적에게 물 원소 대미지')); break;
       case 'killSplash': t.push(tag(`처치 시 주변 ${EL[f[1]].ko} 대미지`)); break;
       case 'omen': t.push(tag('턴 시작 시 5칸 내 적 50% 취약')); break;
       case 'thunder': t.push(tag('적이 전투 스킬 사용 시 50% 낙뢰')); break;
       case 'mark10': t.push(tag('10회 타격마다 추가 물리 대미지')); break;
-      case 'reflect': t.push(tag('실드 보유 중 받은 대미지 반사')); break;
+      case 'reflect': t.push(tag(`실드 보유 중 받은 대미지 ${pc(f[1])}${pf('ST:FixedDamageByDamage')} 반사`)); break;
       // 2026-11-21: modelled from the game hooks
-      case 'repel': t.push(tag(`적이 ${f[3]}칸 안에 들어오면 ${Math.round(f[1] * 100)}% ${EL[f[2]].ko} 대미지 ${c.c ? c.c[q] + '%' : ''} · ${f[4]}칸 넉백`)); break;
-      case 'frostGuard': t.push(tag(`전투 스킬 없이 턴 종료 시 빙봉: 받는 대미지 −${pc(f[1])}, 다음 턴 시작에 치유`)); break;
+      case 'repel': t.push(tag(`적이 ${f[3]}칸 안에 들어오면 ${Math.round(f[1] * 100)}% ${EL[f[2]].ko} 대미지 ${dmP()} · ${f[4]}칸 넉백`)); break;
+      case 'frostGuard': t.push(tag(`전투 스킬 없이 턴 종료 시 빙봉: 받는 대미지 −${pc(f[1])}${pf(RED, '−')}, 다음 턴 시작에 치유${hlP()}`)); break;
       case 'burnAura': t.push(tag(`턴 시작 · 이동 시 ${Math.round(f[1] * 100)}% 주변 1칸 작열 바닥`)); break;
-      case 'ripple': t.push(tag(`실드가 모두 깨지면 ${f[1]}칸 물 원소 대미지 ${c.c ? c.c[q] + '%' : ''} · 냉기 3중첩`)); break;
-      case 'becure': t.push(tag(`잃은 생명 15%당 받는 치유 +${pc(f[1])} (최대 5)`)); break;
+      case 'ripple': t.push(tag(`실드가 모두 깨지면 ${f[1]}칸 물 원소 대미지 ${dmP()} · 냉기 3중첩`)); break;
+      case 'becure': t.push(tag(`잃은 생명 15%당 받는 치유 +${pc(f[1])}${pf('ST:BeCureAdd')} (최대 5)`)); break;
       case 'windEcho': t.push(tag(`바람 전투 스킬 3타마다 ${Math.round(f[1] * 100)}% 추가 바람 대미지 · 행동 지연`)); break;
       case 'wildfire': t.push(tag(`불 전투 스킬 시 ${Math.round(f[1] * 100)}% 범위에 작열 바닥`)); break;
-      case 'soulImpact': t.push(tag(`소환수가 사라지면 ${f[1]}칸 어둠 원소 대미지 ${c.c ? c.c[q] + '%' : ''}`)); break;
-      case 'resurrect': t.push(tag('아군 모험가 사망 시 1회 부활 + 치유')); break;
-      case 'sumAtk': t.push(tag(`소환수 공격력 +${pc(f[1])}${f[2] ? ` · 존재 ${f[2]}턴 감소` : ''}`)); break;
+      case 'soulImpact': t.push(tag(`소환수가 사라지면 ${f[1]}칸 어둠 원소 대미지 ${dmP()}`)); break;
+      case 'resurrect': t.push(tag(`아군 모험가 사망 시 1회 부활 + 치유${hlP()}`)); break;
+      case 'sumAtk': t.push(tag(`소환수 공격력 +${pc(f[1])}${pf('ST:FixedAttack')}${f[2] ? ` · 존재 ${f[2]}턴 감소` : ''}`)); break;
       case 'overheal': t.push(tag(`치유 시 ${Math.round(f[1] * 100)}% 대상 주변 1칸 아군 추가 치유`)); break;
-      case 'erodeTwice': t.push(tag(`침식 부여 시 ${Math.round(f[1] * 100)}% 침식 1개 추가${c.c ? ` · 턴마다 ${c.c[q]}%` : ''}`)); break;
-      case 'shadowVeng': t.push(tag(`첫 치명 대미지에 생명 1로 생존 · 섀도우 형태(면역, 대미지 +${pc(f[1])})`)); break;
+      case 'erodeTwice': t.push(tag(`침식 부여 시 ${Math.round(f[1] * 100)}% 침식 1개 추가${dotP()}`)); break;
+      case 'shadowVeng': t.push(tag(`첫 치명 대미지에 생명 1로 생존 · 섀도우 형태(면역, 대미지 +${pc(f[1])}${pf(ADD)})`)); break;
       case 'vigil': t.push(tag(`턴 시작 시 생명 비율 낮은 아군의 대미지 50% 대신 받음 (−${pc(f[1])}, 방어력 우위만큼 추가 감소)`)); break;
-      case 'ownTurnRed': t.push(tag(`자신의 턴 동안 받는 대미지 −${pc(f[1])}`)); break;
-      case 'shatter': t.push(tag(`내가 건 빙결이 풀리면 물 원소 대미지 ${c.c ? c.c[q] + '%' : ''}`)); break;
-      case 'overload': t.push(tag(`한 턴에 최대 생명 15% 잃을 때마다 실드 (최대 생명의 ${pc(f[1])})`)); break;
+      case 'ownTurnRed': t.push(tag(`자신의 턴 동안 받는 대미지 −${pc(f[1])}${pf(RED, '−')}`)); break;
+      case 'shatter': t.push(tag(`내가 건 빙결이 풀리면 물 원소 대미지 ${dmP()}`)); break;
+      case 'overload': t.push(tag(`한 턴에 최대 생명 15% 잃을 때마다 실드 (최대 생명의 ${pc(f[1])}${pf('ST:SkillFixedShield')})`)); break;
       case 'fieryRejuv': t.push(tag('턴 종료 시 2칸 안 작열 바닥이 있으면 치유 (칸당 +10%, 최대 5)')); break;
-      case 'sumPresence': t.push(tag(`소환수가 있으면 공격력 +${pc(f[1])}`)); break;
-      case 'soulbond': t.push(tag('소환수가 사라지면 자신 치유')); break;
-      case 'mantra': t.push(tag(`턴 시작 시 공격력 가장 높은 아군 대미지 +${pc(f[1])}`)); break;
-      case 'darkStar': t.push(tag(`턴 시작 시 무작위 버프 (공격력 · 최대 생명 · 속도 +${pc(f[1])})`)); break;
-      case 'counterUp': t.push(tag(`반격 대미지 +${pc(f[1])}`)); break;
-      case 'healShift': t.push(tag(`받는 치유 +${pc(f[1])} · 치유를 2턴 실드로 전환 (남으면 생명으로)`)); break;
-      case 'holyRestore': t.push(tag(`빛 전투 스킬 ${f[1]}회마다 자신 치유`)); break;
-      case 'holyRecup': t.push(tag(`전투 스킬 없이 턴 종료 시 치유 · 다음 턴 대미지 +${Math.round(f[1] * 100)}%`)); break;
-      case 'shadowstep': t.push(tag(`한 턴에 생명 10% 잃을 때마다 받는 대미지 −${pc(f[2])} · 속도 +${pc(f[1])} (최대 5)`)); break;
-      case 'flamingHeel': t.push(tag(`이동 후 ${f[1]}칸 불 원소 대미지 ${c.c ? c.c[q] + '%' : ''}`)); break;
-      case 'zeal': t.push(tag(`전투 스킬마다 투지(공격력) · 6중첩에 홍련의 투지 +${pc(f[1])} 2턴`)); break;
-      case 'sumPact': t.push(tag(`소환 시 최대 생명 2% 소모 · 소환수 생명 +${pc(f[1])}`)); break;
-      case 'elixir': t.push(tag(`물약 ${f[1]}병(${f[3]}턴마다 +1, 최대 ${f[2]}) · 아군 생명 50% 미만 시 치유`)); break;
+      case 'sumPresence': t.push(tag(`소환수가 있으면 공격력 +${pc(f[1])}${pf('ST:FixedAttack')}`)); break;
+      case 'soulbond': t.push(tag(`소환수가 사라지면 자신 치유${hlP()}`)); break;
+      case 'mantra': t.push(tag(`턴 시작 시 공격력 가장 높은 아군 대미지 +${pc(f[1])}${pf(ADD)}`)); break;
+      case 'darkStar': t.push(tag(`턴 시작 시 무작위 버프 (공격력 +${pc(f[1])}${pf('ST:FixedAttack')} · 최대 생명 +${pc(f[2])}${pf('ST:FixedMaxHp')} · 속도 +${pc(f[3])}${pf('ST:FixedSpeed')})`)); break;
+      case 'counterUp': t.push(tag(`반격 대미지 +${pc(f[1])}${pf(ADD)}`)); break;
+      case 'healShift': t.push(tag(`받는 치유 +${pc(f[1])}${pf('ST:BeCureAdd')} · 치유를 2턴 실드로 전환 (남으면 생명으로)`)); break;
+      case 'holyRestore': t.push(tag(`빛 전투 스킬 ${f[1]}회마다 자신 치유${hlP()}`)); break;
+      case 'holyRecup': t.push(tag(`전투 스킬 없이 턴 종료 시 치유${hlP()} · 다음 턴 대미지 +${Math.round(f[1] * 100)}%`)); break;
+      case 'shadowstep': t.push(tag(`한 턴에 생명 10% 잃을 때마다 받는 대미지 −${pc(f[2])}${pf(RED, '−')} · 속도 +${pc(f[1])}${pf('ST:FixedSpeed')} (최대 5)`)); break;
+      case 'flamingHeel': t.push(tag(`이동 후 ${f[1]}칸 불 원소 대미지 ${dmP()}`)); break;
+      case 'zeal': t.push(tag(`전투 스킬마다 투지(공격력) · 6중첩에 홍련의 투지 +${pc(f[1])}${pf('ST:FixedAttack')} 2턴`)); break;
+      case 'sumPact': t.push(tag(`소환 시 최대 생명 2% 소모 · 소환수 생명 +${pc(f[1])}${pf('ST:FixedMaxHp')}`)); break;
+      case 'elixir': t.push(tag(`물약 ${f[1]}병(${f[3]}턴마다 +1, 최대 ${f[2]}) · 아군 생명 50% 미만 시 치유${hlP()}`)); break;
     }
   }
   return t.join('');
@@ -368,7 +378,7 @@ function skillBlock(u, i) {
       <label class="f"><span>대상</span><select data-cf="targets" data-i="${i}"><option value="1" ${c.targets == 1 ? 'selected' : ''}>적 1명</option><option value="3" ${c.targets == 3 ? 'selected' : ''}>주변 1칸 모든 적</option><option value="6" ${c.targets == 6 ? 'selected' : ''}>주변 2칸 모든 적</option></select></label>
     </div>`;
   } else if (sl) {
-    const s = SK.get(sl.id), n = skillNumbers(sl.id, sl.rank, u.level);
+    const s = SK.get(sl.id), h = heroLv(u), n = skillNumbers(sl.id, sl.rank, h.level, h.sub);
     btn = `${iconHtml(s.id, s.el, glyphOf(s))}<span class="nm"><b>${esc(s.ko)}</b><small>${CLS.get(s.cls).ko} · ${esc(s.en)}</small></span>`;
     body = `<div class="sum">${skillTags(s, n, i + 1)}</div>${s.desc ? `<div class="desc">${esc(s.desc)}</div>` : ''}${s.note ? `<div class="note">※ ${esc(s.note)}</div>` : ''}`;
   } else btn = `${iconHtml(0, 'none', '＋')}<span class="nm"><b style="color:var(--muted)">비어 있음</b><small>눌러서 전투 스킬 선택</small></span>`;
@@ -382,7 +392,7 @@ function charmBlock(u, i) {
   const btn = c ? `${iconHtml(c.id, 'none', '◈')}<span class="nm"><b>${esc(c.ko)}</b><small>${CLS.get(c.cls).ko} · ${esc(c.en)}</small></span>` : `${iconHtml(0, 'none', '＋')}<span class="nm"><b style="color:var(--muted)">비어 있음</b><small>눌러서 비법 선택</small></span>`;
   return `<div class="skill"><div class="slot-row charm">
     <button class="pick" data-act="pick" data-kind="ch" data-i="${i}">${btn}</button>
-    <select data-crk="${i}" data-val="${sl ? sl.rank : 3}" ${sl ? '' : 'disabled'} title="비법 품질">${RANK_OPTS}</select></div>${c ? `<div class="sum">${charmTags(c, sl.rank)}</div>${c.desc ? `<div class="desc">${esc(c.desc)}</div>` : ''}` : ''}</div>`;
+    <select data-crk="${i}" data-val="${sl ? sl.rank : 3}" ${sl ? '' : 'disabled'} title="비법 품질">${RANK_OPTS}</select></div>${c ? `<div class="sum">${charmTags(c, sl.rank, heroLv(u))}</div>${c.desc ? `<div class="desc">${esc(c.desc)}</div>` : ''}` : ''}</div>`;
 }
 function petBlock(u) {
   const pt = u.pet, p = pt ? PET.get(pt.id) : null;
@@ -554,8 +564,8 @@ function renderPicker() {
   if (picker.kind === 'sk') h += tile('custom', iconHtml(0, 'phy', '✎'), '직접 입력', '계수·고정 대미지·쿨다운을 직접 지정', '', cur && cur.custom, false);
   for (const s of pool) {
     const c = CLS.get(s.cls);
-    if (picker.kind === 'sk') h += tile(s.id, iconHtml(s.id, s.el, glyphOf(s)), esc(s.ko), `${c.ko} · ${esc(s.en)}`, skillTags(s, skillNumbers(s.id, (cur && cur.rank) || 3, u.level)), cur && cur.id === s.id, s.kind === 'none', s.desc);
-    else h += tile(s.id, iconHtml(s.id, 'none', '◈'), esc(s.ko), `${c.ko} · ${esc(s.en)}`, charmTags(s, (cur && cur.rank) || 3), cur && cur.id === s.id, !s.fx, s.desc);
+    if (picker.kind === 'sk') h += tile(s.id, iconHtml(s.id, s.el, glyphOf(s)), esc(s.ko), `${c.ko} · ${esc(s.en)}`, skillTags(s, skillNumbers(s.id, (cur && cur.rank) || 3, u.level, heroLv(u).sub)), cur && cur.id === s.id, s.kind === 'none', s.desc);
+    else h += tile(s.id, iconHtml(s.id, 'none', '◈'), esc(s.ko), `${c.ko} · ${esc(s.en)}`, charmTags(s, (cur && cur.rank) || 3, heroLv(u)), cur && cur.id === s.id, !s.fx, s.desc);
   }
   $('#pkGrid').innerHTML = h + (pool.length ? '' : '<div class="empty" style="grid-column:1/-1">검색 결과가 없습니다.</div>');
 }

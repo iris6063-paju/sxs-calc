@@ -1,5 +1,5 @@
 // Charms modelled from their game hooks (2026-11-21): node tools/test_charms.mjs
-import { heroBase, prepare, simulate, ALL_MOBS, skillNumbers, flatBase, SK } from '../js/engine.js';
+import { heroBase, prepare, simulate, ALL_MOBS, skillNumbers, flatBase, SK, charmFixed, statBases, subOfLevel } from '../js/engine.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
@@ -90,18 +90,22 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
   const onArmor = e2.slice(sTurn, next < 0 ? undefined : next).filter((e) => e.e === 'st' && e.t === 1 && e.k === 'dmgRed' && e.on);
   ok(onArmor.length > 0 && onArmor.every((e) => !e.u), `Sanctified Soul next to Magic Armor: added beside it, not replacing it (${onArmor.map((e) => (e.u ? 'replaced' : 'added')).join(', ')})`);
 }
-// Rating stats from charms (mastery, affinity, Effect Hit) at a level past the rank's cap: 숙련 III (Silver3, cap Lv100)
-// at Lv103 takes them at its own base (rankBaseAt: the level table without the ×5 step at Lv101), so 쾌속 영창 / 원소의
-// 하모니 / 통찰 stay the same share of the bases that divide them; 챔피언 I (Gold1) at Lv103 and 숙련 III at Lv95 use
-// their own level as before
+// Rating stats from charms (mastery, affinity, Effect Hit) follow the level curve of the hero's sub-rank family at its
+// level (charmFixed: the game's rank multiplier × curve). 숙련 III (Silver3, cap Lv100) at Lv103 reads the Expert
+// family's curve at 103, 챔피언 I (Gold1) at Lv103 the Champion family's; Effect Hit is that number over the Effect base
 {
   const unit = (level, rank, charms) => prepare({ mode: 'pvp', roundCap: 5, teams: [[hero({ level, rank, skills: [{ id: 10034, rank: 6 }, { id: 10038, rank: 6 }], charms, cell: [10, 6] })], [hero({ level, rank, cell: [10, 14] })]] }).units[0];
+  const near = (a, b, m = 1) => Math.abs(a - b) <= m;
+  for (const [lv, rk] of [[100, 'Silver3'], [103, 'Silver3'], [103, 'Gold1'], [95, 'Silver3']]) {
+    const none = unit(lv, rk, []);
+    const m = unit(lv, rk, [{ id: 10604, rank: 10 }]).mastery - none.mastery, mW = charmFixed(10604, 'ElementMaster', 10, rk, lv);
+    const e = unit(lv, rk, [{ id: 10559, rank: 10 }]).effHit - none.effHit, eW = charmFixed(10559, 'EffectRate', 10, rk, lv) / statBases(lv, rk).eff;
+    const a = unit(lv, rk, [{ id: 10520, rank: 10 }]).affEl.fire - (none.affEl.fire || 0), aW = charmFixed(10520, 'FireDamageAdd', 10, rk, lv);
+    ok(mW > 0 && near(m, mW) && near(e, eW, 1e-9) && near(a, aW, 1e-6), `${rk} Lv${lv}: 쾌속 영창 mastery +${m} (curve ${Math.round(mW)}), 통찰 Effect Hit +${(e * 100).toFixed(2)}%, 불타는 심장 fire affinity +${Math.round(a)}`);
+  }
   const ch = [{ id: 10604, rank: 10 }, { id: 10602, rank: 11 }, { id: 10559, rank: 10 }, { id: 10520, rank: 10 }];
-  const at100 = unit(100, 'Silver3', ch), at103 = unit(103, 'Silver3', ch), g103 = unit(103, 'Gold1', ch), at95 = unit(95, 'Silver3', ch), none = unit(103, 'Silver3', []);
-  const share = (u) => u.mastery / u.bMas, near = (a, b) => Math.abs(a / b - 1) < 0.02;
-  ok(at103.mastery > at100.mastery && at103.mastery > none.mastery && near(share(at103), share(at100)), `숙련 III Lv103: charm mastery grows with the base, same share as at Lv100 (${share(at103).toFixed(3)} vs ${share(at100).toFixed(3)})`);
-  ok(Math.abs(at103.effHit - at100.effHit) < 1e-9 && near(at103.affEl.fire / at103.bAff, at100.affEl.fire / at100.bAff), '숙련 III Lv103: 통찰 Effect Hit and fire affinity, the same share as at Lv100');
-  ok(g103.mastery > at103.mastery * 4 && at95.mastery < at100.mastery, `챔피언 I Lv103 and 숙련 III Lv95 keep their own level (${g103.mastery}, ${at95.mastery})`);
+  const at103 = unit(103, 'Silver3', ch), g103 = unit(103, 'Gold1', ch);
+  ok(g103.mastery > at103.mastery, `챔피언 I Lv103 reads its own family's larger curve (${g103.mastery} > ${at103.mastery})`);
   ok(at103.mastery / at103.bMas < 1.5 && g103.mastery / g103.bMas < 1.5, `charm mastery stays a sane share of the rank base (${(at103.mastery / at103.bMas).toFixed(2)}, ${(g103.mastery / g103.bMas).toFixed(2)})`);
 }
 // Erosion from game data (2026-11-28): each source ticks with its own trigger skill (duel.json statuses → trig), one
@@ -114,8 +118,10 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
   const sage = (o = {}) => ({ kind: 'hero', uid: 'e' + Math.random(), name: '비술', cls: 'Mishushi', level: 104, atk: 124000, def: 137000, hp: 728000, spd: 116000, skills: [{ id: 10081, rank: 12 }, { id: 10064, rank: 16 }], charms: [{ id: 10565, rank: 16 }, { id: 10585, rank: 17 }], cell: [10, 8], ...o });
   const tank = (o = {}) => ({ kind: 'hero', uid: 't' + Math.random(), name: '표적', cls: 'Dunjiashi', level: 104, atk: 1000, def: 137000, hp: 40000000, spd: 90000, skills: [], cell: [10, 11], ...o });
   const u0 = prepare({ mode: 'pvp', roundCap: 5, teams: [[sage()], [tank()]] }).units[0];
-  ok(near(u0.ch.inflicts[0].e.coef, 0.5061, 1e-6) && near(u0.ch.inflicts[0].e.flat, 2.56575 * flatBase(2, 104), 1), `Shadow Erosion r16: 50.61% + 2.56575 × fixed (game skill 11360)`);
-  ok(near(u0.ch.erodeTwice.coef, 0.6327, 1e-6) && near(u0.ch.erodeTwice.flat, 3.61584 * flatBase(3, 104), 1), `Linked Misfortune r17: 63.27% + 3.61584 × fixed (game skill 12540)`);
+  // the fixed part is the hero's sub-rank family curve (no rank set: the level's own sub-rank), as the game's curve gives it
+  const sb = subOfLevel(104);
+  ok(near(u0.ch.inflicts[0].e.coef, 0.5061, 1e-6) && near(u0.ch.inflicts[0].e.flat, 2.56575 * flatBase(2, 104, sb), 1) && near(u0.ch.inflicts[0].e.flat, charmFixed(10565, 'SkillFixedAttack1', 16, sb, 104), 2), `Shadow Erosion r16: 50.61% + 2.56575 × fixed (game skill 11360)`);
+  ok(near(u0.ch.erodeTwice.coef, 0.6327, 1e-6) && near(u0.ch.erodeTwice.flat, 3.61584 * flatBase(3, 104, sb), 1) && near(u0.ch.erodeTwice.flat, charmFixed(10585, 'SkillFixedAttack1', 17, sb, 104), 2), `Linked Misfortune r17: 63.27% + 3.61584 × fixed (game skill 12540)`);
   const runs = many([[sage()], [tank()]], 6, 12, 'pvp');
   let ticks = 0, dup = 0, longer = 0;
   const srcs = new Set();

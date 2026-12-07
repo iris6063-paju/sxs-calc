@@ -3,6 +3,7 @@
 import { LV, FLAT, RANK_Q, RANK_R, SKILLS, MOBS, CURVES, MAPS, MAXLV, CLASSES } from './gamedata.js';
 
 import { KO_SKILL, KO_CLASS, KO_DESC, FLAT2, CHARMS, PETS, MOBS2, CURVES2, RPG, ENC, MOB_PV, RANK_BASE, SUMMONS, SUMCURVE, TRIG, DOTSK, PVPR, PVP_GOV } from './gamedata2.js';
+import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -97,19 +98,47 @@ export function rankGap(ra, rb, demon) {
 }
 export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
 /* a sub-rank's base at a level (i: 0 mastery / resistance, 1 affinity / aegis, 2 the "+" number of Crit Rate, Crit RES,
-   Block Rate, Accuracy, 3 Effect Hit / RES). Up to the sub-rank's level cap it is RANK_BASE. Past the cap it grows with
-   the level: the level table (LV), without the steps the table takes where a higher rank group begins (Lv101 ×5.01
-   crit · ×4.81 mastery · ×4.95 Effect · ×0.97 affinity, Lv131, Lv161, …). The game's stats screen: 파주시, 숙련 III at
-   Lv116, Crit Rate 14.3% + 5,690 with 마력격류 (+20%) shows 69% → 5,690 is 34.7% → base ≈ 16,400 = LV.crit[116]
-   82,129 ÷ 5.01 (the rank's own 8,927 gave 63.7%, 98% in all) */
+   Block Rate, Accuracy and healing, 3 Effect Hit / RES, 5 / 6 PlayerSkill / ProSkillDmgReduceScale, 7 physical mastery).
+   The game reads them from its per-level table of the rank family (lvdata RBL, purrwikimania rankbases.json) at the
+   shown level: 숙련 III at Lv116 takes the Expert table's row 116 (Crit 31,431, mastery 38,685, affinity 7,252, Effect
+   27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). Check: 파주시, 숙련 III
+   Lv116, Crit Rate 14.3% + 5,690 with 마력격류 r15 (+20% + 5,230) shows 69% in the game: 14.3 + 20 + 10,920 ÷ 31,431 =
+   69.0%. Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
 const BKEY = ['mas', 'aff', 'crit', 'eres'];
-const GSTEPS = SUBRANKS.filter((k, i) => i + 1 < SUBRANKS.length && rankGroup(k) !== rankGroup(SUBRANKS[i + 1])).map((k) => RANK_BASE[k][4] + 1);
+const RB_COL = ['BaseElementMaster', 'BaseElementAdd', 'BaseCritRatePercentValue', 'BaseEffectRate', null, 'PlayerSkillDmgReduceScale', 'ProSkillDmgReduceScale', 'BaseKongFuMaster'];
 export function rankBaseAt(sr, level, i) {
+  const r = RANK_BASE[sr], f = RBL && RBL[SR_CID[sr]], L = lvi(level);
+  if (!f || L < f.s) return i === 7 ? r[0] : r[i];
+  const col = f[RB_COL[i]] != null ? f[RB_COL[i]] : i === 7 ? f.BaseElementMaster : null;
+  if (col == null) return r[i];
+  return typeof col === 'number' ? col : col[Math.min(L - f.s, col.length - 1)];
+}
+/* a monster's mastery / affinity base past its sub-rank's level cap. Monster curves carry no bases, and the family
+   table read at the monster's level (숙련 III boss at Lv130: mastery 50,416) gives 파주시 about 107M in 신수 시련 against
+   about 170M in the game, while the rank's own row (10,987) gives about 300M. The level table without the steps it takes
+   where a higher rank group begins (Lv101 ×4.81 mastery, ×0.97 affinity, Lv131, …: 24,323 / 8,935 at Lv130) gives about
+   165M, so monsters keep it until more readings pin the rule down. */
+const GSTEPS = SUBRANKS.filter((k, i) => i + 1 < SUBRANKS.length && rankGroup(k) !== rankGroup(SUBRANKS[i + 1])).map((k) => RANK_BASE[k][4] + 1);
+export function mobBaseAt(sr, level, i) {
   const r = RANK_BASE[sr], L = lvi(level);
   if (L <= r[4]) return r[i];
   const T = LV[BKEY[i]]; let v = T[L];
   for (const b of GSTEPS) if (b > r[4] && b <= L) v /= T[b] / T[b - 1];
   return v;
+}
+const SUB_I = new Map(SUBRANKS.map((k, i) => [k, i]));
+/** a level curve (skills page lpidOf / curves.json) of a value group at the character's sub-rank family and level */
+function curveAt(g, key, sub, level) {
+  const ids = LPID && LPID[g], id = ids && ids[SUB_I.get(sub)], e = id && CRV[id], m = e && e.k[key];
+  if (!m) return null;
+  const sh = e.sh[m[0]], L = lvi(level);
+  return L < e.s ? null : sh[Math.min(L - e.s, sh.length - 1)] * m[1];
+}
+/** a Charm's level-scaled value (the "+ 5,230" after "Crit Rate +20%"): rank multiplier × its group's curve */
+export function charmFixed(id, key, rank, sub, level) {
+  const o = CHLM && CHLM[id] && CHLM[id][key]; if (!o || !sub) return 0;
+  const v = curveAt(o[0], o[1], sub, level);
+  return v == null ? 0 : v * (o[2][clamp(rank || 1, 1, 34) - 1] || 0);
 }
 /** the bases a character's stats-screen numbers are read against: its sub-rank's (grown past its level cap), or the
  * level's when no rank is set */
@@ -117,24 +146,26 @@ export const statBases = (level, rank) => { const r = rank && RANK_BASE && RANK_
 /** the lowest sub-rank a character of this level can hold (the first whose level cap reaches it) */
 export const subOfLevel = (level) => SUBRANKS.find((k) => RANK_BASE[k][4] >= Math.floor(level)) || SUBRANKS[SUBRANKS.length - 1];
 /** a sub-rank's PlayerSkill / ProSkillDmgReduceScale (the defender's divisors in Damage()) */
-const sdrOf = (sub) => { const r = sub && RANK_BASE && RANK_BASE[sub]; return r && r.length > 6 ? [r[5], r[6]] : [0, 0]; };
+const sdrOf = (sub, level) => { const r = sub && RANK_BASE && RANK_BASE[sub]; return r && r.length > 6 ? (level != null ? [rankBaseAt(sub, level, 5), rankBaseAt(sub, level, 6)] : [r[5], r[6]]) : [0, 0]; };
 const setSdr = (u, sd) => { u.psdr = 1 + (sd[0] || 0) / 10000; u.prosdr = 1 + (sd[1] || 0) / 10000; };
 const copySdr = (u, h) => { u.psdr = h.psdr || 1; u.prosdr = h.prosdr || 1; };
 export function heroBase(level) {
   const l = lvi(level);
   return { atk: LV.atk[l], def: LV.def[l], hp: LV.hp[l], spd: LV.spd[l] };
 }
-export const flatBase = (g, level) => (FLAT[g || 1] || FLAT[1])[lvi(level)] || 0;
-export function skillNumbers(id, rank, level) {
+/** a Technique / Charm fixed part's level value (SkillFixedAttack1 of its group): the character's own sub-rank family
+ *  (숙련 III at Lv116, group 1: 13,357), or the level's usual sub-rank when none is set (FLAT: 9,065 = 챔피언 II) */
+export const flatBase = (g, level, sub) => { const v = sub ? curveAt(g || 1, 'SkillFixedAttack1', sub, level) : null; return v != null ? v : (FLAT[g || 1] || FLAT[1])[lvi(level)] || 0; };
+export function skillNumbers(id, rank, level, sub) {
   const s = SK.get(id); if (!s) return null;
-  const r = clamp(rank || 1, 1, 34), q = RANK_Q[r - 1], R = RANK_R[r - 1], A = flatBase(s.g, level);
+  const r = clamp(rank || 1, 1, 34), q = RANK_Q[r - 1], R = RANK_R[r - 1], A = flatBase(s.g, level, sub);
   const o = { q };
   if (s.c) { o.coef = s.c[q] / 100; o.flat = (s.fm || 0) * R * A; }
   if (s.c2) { o.coef2 = s.c2[q] / 100; o.flat2 = (s.fm2 || 0) * R * A; }
-  if (s.trig && TRIG && TRIG[s.trig]) { const T = TRIG[s.trig]; o.tc = T.c[r - 1]; o.tf = T.fx[r - 1] * flatBase(T.fg, level); }
+  if (s.trig && TRIG && TRIG[s.trig]) { const T = TRIG[s.trig]; o.tc = T.c[r - 1]; o.tf = T.fx[r - 1] * flatBase(T.fg, level, sub); }
   // the Erosion this skill inflicts: its trigger skill at the inflicting skill's rank (Dark Bullet r12: 11.37% + fixed)
   const dt = DOTSK && DOTSK[id] && TRIG && TRIG[DOTSK[id]];
-  if (dt) { o.dc = dt.c[r - 1]; o.df = dt.fx[r - 1] * flatBase(dt.fg, level); }
+  if (dt) { o.dc = dt.c[r - 1]; o.df = dt.fx[r - 1] * flatBase(dt.fg, level, sub); }
   if (s.hv) { o.healPct = s.hv[q] / 100; o.healFlat = (s.hfm || 0) * R * A * CURE_BASE; }
   if (s.bv) { o.bv = s.bv[q] / 100; o.bflat = s.bfm ? s.bfm[q] * A : 0; }
   return o;
@@ -159,12 +190,12 @@ function buildHero(d, opts) {
   const l0 = lvi(u.level), sr = d.rank && RANK_BASE && RANK_BASE[d.rank] ? d.rank : null;
   if (sr) { u.sr = sr; u.rk = rankGroup(sr); u.bMas = rankBaseAt(sr, u.level, 0); u.bAff = rankBaseAt(sr, u.level, 1); }
   // Damage(): the defender's rank divides the skill DMG it takes (no rank set: the lowest sub-rank of the level)
-  u.sub = sr || subOfLevel(u.level); setSdr(u, sdrOf(u.sub));
+  u.sub = sr || subOfLevel(u.level); setSdr(u, sdrOf(u.sub, u.level));
   // the ranks of the equipped Techniques and Charms (Beauty of Balance II compares their average with the server's)
   u.skRanks = [...(d.skills || []), ...(d.charms || [])].filter((x) => x && !x.custom && x.id).map((x) => clamp(x.rank || 1, 1, 34));
   const vb = sr ? rankBaseAt(sr, u.level, 2) : LV.crit[l0] || 1, eb = sr ? rankBaseAt(sr, u.level, 3) : LV.eres[l0] || 1, num = (v) => (v != null && v !== '' ? +v || 0 : null);
   u.critRate += (num(d.critRateV) || 0) / vb; u.critRes += (num(d.critResV) || 0) / vb; u.blockRate += (num(d.blockRateV) || 0) / vb; u.acc += (num(d.accV) || 0) / vb;
-  u.critPowV = num(d.critDmgV) || 0; u.blockValV = num(d.blockEffV) || 0;
+  u.critPowV = num(d.critDmgV) || 0; u.blockValV = num(d.blockEffV) || 0; u.vb = vb; u.eb = eb;
   if (num(d.effHitV) != null) u.effHit = num(d.effHitV) / eb;
   if (num(d.effResV) != null) u.effRes = num(d.effResV) / eb;
   u.healBoost = (num(d.healBoost) || 0) / 100; u.pvpAdd = (num(d.pvpAdd) || 0) / 100; u.pvpRes = (num(d.pvpRes) || 0) / 100;
@@ -181,7 +212,7 @@ function buildHero(d, opts) {
       s = { id: 0, ko: c.name || '직접 입력 스킬', el: c.el || 'phy', kind: 'dmg', hits: Math.max(1, +c.hits || 1), cd: Math.max(0, +c.cd || 0), zi: 1,
         tg: +c.targets > 1 ? { t: 'T', r: Math.max(1, +c.range || 1), ar: +c.targets > 4 ? 2 : 1 } : { t: 'S', r: Math.max(1, +c.range || 1) } };
       n = { coef: (+c.coef || 0) / 100, flat: +c.flat || 0 };
-    } else { s = SK.get(sl.id); if (!s) continue; n = skillNumbers(sl.id, sl.rank, u.level); }
+    } else { s = SK.get(sl.id); if (!s) continue; n = skillNumbers(sl.id, sl.rank, u.level, u.sub); }
     if (s.kind === 'none') continue;
     u.skills.push({ s, n, cd: s.cd || 0, init: s.cd && !s.zi ? s.cd + 1 : 0, rank: clamp(sl.rank || 1, 1, 34) });
   }
@@ -189,89 +220,102 @@ function buildHero(d, opts) {
   u.ch = compileCharms(d.charms, u);
   return u;
 }
+// Charm stat → the game key of its level-scaled part: [key, where] ('rate' ÷ the Crit base, else the field it adds to)
+export const STAT_FIX = { critRate: ['CritRatePercentValue', 'rate'], blockRate: ['BlockPercentValue', 'rate'], healUp: ['CureAdd', 'healUp'], critDmg: ['CritPower', 'critPowV'], blockEff: ['BlockValue', 'blockValV'] };
+export const FLAT_KEY = { atk: 'Attack', def: 'Defence', hp: 'MaxHp', spd: 'Speed', mastery: 'ElementMaster', phyMastery: 'KongFuMaster', res: 'ElementResistance', effHit: 'EffectRate' };
 /** Charms (비법) → stat changes applied to the template + immutable hook lists used during the fight */
 const newCh = () => ({ procs: [], inflicts: [], hurt: [], block: [], dmgUp: [], dmgRed: [], shields: [] });
 function compileCharms(list, u) {
   const ch = newCh();
   let any = false;
-  const l = lvi(u.level);
-  // rating stats (mastery, affinity, element / physical resistance, Effect Hit) are measured against the sub-rank's
-  // bases, and the level tables step up with the next rank (Lv100 → 101: mastery / crit / Effect Hit bases ×5). A
-  // character still below that rank (숙련 III at Lv116) takes them at its own base (rankBaseAt: the level table without
-  // that step), so a charm's rating stays the same share of the bases that divide it
-  const cap = u.sr && RANK_BASE[u.sr] ? RANK_BASE[u.sr][4] : 0, past = cap && cap < l;
-  const lvv = (curve) => (past && BKEY.includes(curve) ? rankBaseAt(u.sr, l, BKEY.indexOf(curve)) : LV[curve][l]);
+  const l = lvi(u.level), sub = u.sub || u.sr || subOfLevel(u.level);
+  // the stats-screen bases of this character (flat Crit / Block / healing numbers, Effect Hit)
+  const vb = u.vb || statBases(u.level, u.sr).val, eb = u.eb || statBases(u.level, u.sr).eff;
+  // a Charm's level-scaled numbers follow the character's sub-rank family and level (charmFixed: rank multiplier ×
+  // the group's curve, the game's values); without the curve data, the older estimate from the level tables
+  const lvv = (curve) => LV[curve][l];
   for (const sl of list || []) {
     const c = sl && CHARM.get(sl.id); if (!c || !c.fx) continue;
     any = true;
-    const r = clamp(sl.rank || 1, 1, 34), q = RANK_Q[r - 1], R = RANK_R[r - 1], A = flatBase(c.g, u.level);
+    const r = clamp(sl.rank || 1, 1, 34), q = RANK_Q[r - 1], R = RANK_R[r - 1], A = flatBase(c.g, u.level, sub);
     const coef = c.c ? c.c[q] / 100 : 0, flat = (c.fm || 0) * R * A, healPct = c.hv ? c.hv[q] / 100 : 0, healFlat = (c.hfm || 0) * R * A * CURE_BASE;
     const pct = (a) => (Array.isArray(a) ? a[q] / 100 : 0);
+    const fx = (key) => charmFixed(c.id, key, r, sub, u.level);
+    const lvAmt = (key, f2) => (CHLM && CHLM[c.id] && CHLM[c.id][key] ? fx(key) : f2[0] * R * f2[1] * lvv(f2[2]));
     const k0 = new Set(Object.keys(ch)), sh0 = ch.shields.length, ls0 = u.lsAll;
     for (const f of c.fx) {
       switch (f[0]) {
-        case 'stat': if (f[1] === 'healUp') u.healUp += pct(f[2]); else u[f[1]] += pct(f[2]); break;
-        case 'flat': { const v = f[2][0] * R * f[2][1] * lvv(f[2][2]); if (f[1] === 'hp') u.hpMax += Math.round(v); else if (f[1] === 'effHit') u.effHit += v / lvv('eres'); else u[f[1]] += Math.round(v); break; }
-        case 'aff': u.affEl[f[1]] = (u.affEl[f[1]] || 0) + f[2][0] * R * f[2][1] * lvv(f[2][2]); break;
-        case 'harmony': { const els = new Set(u.skills.filter((k) => k.s.kind === 'dmg' && k.s.el !== 'phy').map((k) => k.s.el)); u.mastery += Math.round(f[1][0] * R * f[1][1] * lvv(f[1][2]) * Math.min(4, els.size)); break; }
+        // "Crit Rate +20% + 5,230": the percent, and the flat number the stats screen adds (÷ the character's base) —
+        // Crit / Block Rate and healing over the Crit base, flat Crit DMG / Block Efficiency added on the hit
+        case 'stat': {
+          if (f[1] === 'healUp') u.healUp += pct(f[2]); else u[f[1]] += pct(f[2]);
+          const sf = STAT_FIX[f[1]], v = sf ? fx(sf[0]) : 0;
+          if (v) { if (sf[1] === 'healUp') u.healUp += v / vb; else if (sf[1] === 'rate') u[f[1]] += v / vb; else u[sf[1]] = (u[sf[1]] || 0) + v; }
+          break;
+        }
+        case 'flat': { const v = lvAmt(FLAT_KEY[f[1]], f[2]); if (f[1] === 'hp') u.hpMax += Math.round(v); else if (f[1] === 'effHit') u.effHit += v / eb; else u[f[1]] += Math.round(v); break; }
+        case 'aff': u.affEl[f[1]] = (u.affEl[f[1]] || 0) + lvAmt(f[1][0].toUpperCase() + f[1].slice(1) + 'DamageAdd', f[2]); break;
+        case 'harmony': { const els = new Set(u.skills.filter((k) => k.s.kind === 'dmg' && k.s.el !== 'phy').map((k) => k.s.el)); u.mastery += Math.round(lvAmt('ST:ElementMaster', f[1]) * Math.min(4, els.size)); break; }
         case 'proc': ch.procs.push({ on: f[1], p: f[2], el: f[3], ar: f[4], opt: f[5] || {}, coef, flat }); break;
         // a Charm's own Erosion (Shadow Erosion, Cursed Armor's, Linked Misfortune's extra one) ticks with that Charm's
         // coefficient and fixed part at its rank (game data: statuses 24222 / 24486 / 24472 → skills 11360 / 12650 / 12540)
         case 'inflict': ch.inflicts.push({ p: f[1], e: f[2].k === 'dot' ? { ...f[2], coef, flat, sid: c.id, nm: c.ko || c.en } : f[2], cond: f[3] }); break;
         case 'react': ch[f[1]].push({ p: f[2], el: f[3], by: f[4], range: f[5], coef, flat, name: c.ko || c.en }); break;
-        case 'reactInflict': ch[f[1]].push({ p: f[2].p == null ? 1 : f[2].p, range: 99, inflict: { ...f[2], p: 1, v: f[3] ? pct(f[3]) : f[2].v, ...(f[2].k === 'dot' ? { coef, flat, sid: c.id, nm: c.ko || c.en } : {}) } }); break;
-        case 'ls': u.lsAll += pct(f[1]); break;
-        case 'dmgUp': ch.dmgUp.push([f[1], pct(f[2])]); break;
-        case 'dmgRed': ch.dmgRed.push([f[1], pct(f[2])]); break;
-        case 'shield': ch.shields.push({ when: f[1], by: f[2], v: pct(f[3]), t: f[4], opt: f[5] || {} }); break;
-        case 'soulProt': ch.soulProt = 1; break;
-        case 'soulfire': ch.soulfire = pct(f[1]); break;
+        case 'reactInflict': ch[f[1]].push({ p: f[2].p == null ? 1 : f[2].p, range: 99, inflict: { ...f[2], p: 1, v: f[3] ? pct(f[3]) : f[2].v, ...(f[2].k === 'dot' ? { coef, flat, sid: c.id, nm: c.ko || c.en } : {}), ...(f[2].k === 'sigil' ? { f: fx('ST:FixedstatusDmgVulnerable') } : {}) } }); break;
+        // the status parts' fixed numbers (game data lmult, level-scaled): DMG dealt / taken (× coefficient, like flat
+        // Crit DMG), lifesteal, ATK / SPD / Max HP, shields, reflected DMG, DEF ignored
+        case 'ls': u.lsAll += pct(f[1]); u.lsF = (u.lsF || 0) + fx('ST:FixedSuckHp'); break;
+        case 'dmgUp': ch.dmgUp.push([f[1], pct(f[2]), fx('ST:FixedStatusDmgAdd')]); break;
+        case 'dmgRed': ch.dmgRed.push([f[1], pct(f[2]), fx('ST:FixedStatusDmgReduce')]); break;
+        case 'shield': ch.shields.push({ when: f[1], by: f[2], v: pct(f[3]), t: f[4], opt: f[5] || {}, f: fx('ST:SkillFixedShield') }); break;
+        case 'soulProt': ch.soulProt = 1; ch.soulProtF = fx('ST:SkillFixedShield'); break;
+        case 'soulfire': ch.soulfire = pct(f[1]); ch.soulfireF = fx('ST:FixedStatusDmgReduce'); break;
         case 'undying': ch.undying = { indom: f[1], healPct, healFlat }; break;
         case 'regen': ch.regen = { healPct, healFlat }; break;
         case 'critHeal': ch.critHeal = { healPct, healFlat }; break;
-        case 'atkUpShielded': ch.atkSh = pct(f[1]); break;
-        case 'spdKill': ch.spdKill = pct(f[1]); break;
-        case 'critStack': ch.critStack = { el: f[1], v: pct(f[2]) }; break;
-        case 'defIgnore': ch.defIgnore = pct(f[1]); break;
+        case 'atkUpShielded': ch.atkSh = pct(f[1]); ch.atkShF = fx('ST:FixedAttack'); break;
+        case 'spdKill': ch.spdKill = pct(f[1]); ch.spdKillF = fx('ST:FixedSpeed'); break;
+        case 'critStack': ch.critStack = { el: f[1], v: pct(f[2]) + fx('ST:CritRatePercentValue') / vb }; break;
+        case 'defIgnore': ch.defIgnore = pct(f[1]); ch.defIgnoreF = fx('ST:FixedStatusIgnoreDefence'); break;
         case 'rapidCast': ch.rapid = 1; break;
-        case 'ironFort': ch.ironFort = pct(f[1]); break;
+        case 'ironFort': ch.ironFort = pct(f[1]); ch.ironFortF = fx('ST:StatusFixedAdd2'); break;
         case 'aura': ch.aura = { coef, flat }; break;
         case 'killSplash': ch.killSplash = { el: f[1], ar: f[2], coef, flat }; break;
         case 'omen': ch.omen = 1; break;
         case 'thunder': ch.thunder = { p: f[1], coef, flat }; break;
         case 'mark10': ch.mark = { coef, flat }; break;
-        case 'reflect': ch.reflect = pct(f[1]); ch.reflectN = c.ko || c.en; break;
+        case 'reflect': ch.reflect = pct(f[1]); ch.reflectF = fx('ST:FixedDamageByDamage'); ch.reflectN = c.ko || c.en; break;
         // 2026-11-21: from the game hooks (duel.json passives, their trigger skills and status props)
         case 'repel': ch.repel = { p: f[1], el: f[2], r: f[3], kb: f[4], coef, flat }; break;
-        case 'frostGuard': ch.frostGuard = { v: pct(f[1]), healPct, healFlat }; break;
+        case 'frostGuard': ch.frostGuard = { v: pct(f[1]), f: fx('ST:FixedStatusDmgReduce'), healPct, healFlat }; break;
         case 'burnAura': ch.burnAura = { p: f[1], coef, flat }; break;
         case 'ripple': ch.ripple = { r: f[1], coef, flat }; break;
-        case 'becure': ch.becure = pct(f[1]); break;
+        case 'becure': ch.becure = pct(f[1]) + fx('ST:BeCureAdd') / vb; break;
         case 'windEcho': ch.windEcho = { p: f[1], coef, flat }; break;
         case 'wildfire': ch.wildfire = { p: f[1], coef, flat }; break;
         case 'soulImpact': ch.soulImpact = { r: f[1], coef, flat }; break;
         case 'resurrect': ch.resurrect = { healPct, healFlat }; break;
-        case 'sumAtk': ch.sumAtk = (ch.sumAtk || 0) + pct(f[1]); if (f[2]) ch.sumLife = (ch.sumLife || 0) + f[2]; break;
+        case 'sumAtk': ch.sumAtk = (ch.sumAtk || 0) + pct(f[1]); ch.sumAtkF = (ch.sumAtkF || 0) + fx('ST:FixedAttack'); if (f[2]) ch.sumLife = (ch.sumLife || 0) + f[2]; break;
         case 'overheal': ch.overheal = { p: f[1], healPct, healFlat }; break;
         case 'erodeTwice': ch.erodeTwice = { p: f[1], coef, flat, sid: c.id, nm: c.ko || c.en }; break;
-        case 'shadowVeng': ch.shadowVeng = pct(f[1]); break;
+        case 'shadowVeng': ch.shadowVeng = pct(f[1]); ch.shadowVengF = fx('ST:FixedStatusDmgAdd'); break;
         case 'vigil': ch.vigil = pct(f[1]); break;
-        case 'ownTurnRed': ch.ownTurnRed = pct(f[1]); break;
+        case 'ownTurnRed': ch.ownTurnRed = pct(f[1]); ch.ownTurnRedF = fx('ST:FixedStatusDmgReduce'); break;
         case 'shatter': ch.shatter = { coef, flat }; break;
-        case 'overload': ch.overload = pct(f[1]); break;
+        case 'overload': ch.overload = pct(f[1]); ch.overloadF = fx('ST:SkillFixedShield'); break;
         case 'fieryRejuv': ch.fieryRejuv = { healPct, healFlat }; break;
-        case 'sumPresence': ch.sumPresence = pct(f[1]); break;
+        case 'sumPresence': ch.sumPresence = pct(f[1]); ch.sumPresenceF = fx('ST:FixedAttack'); break;
         case 'soulbond': ch.soulbond = { healPct, healFlat }; break;
-        case 'mantra': ch.mantra = pct(f[1]); break;
-        case 'darkStar': ch.darkStar = [pct(f[1]), pct(f[2]), pct(f[3])]; break;
-        case 'counterUp': ch.counterUp = pct(f[1]); break;
-        case 'healShift': ch.healShift = pct(f[1]); break;
+        case 'mantra': ch.mantra = pct(f[1]); ch.mantraF = fx('ST:FixedStatusDmgAdd'); break;
+        case 'darkStar': ch.darkStar = [pct(f[1]), pct(f[2]), pct(f[3])]; ch.darkStarF = [fx('ST:FixedAttack'), fx('ST:FixedMaxHp'), fx('ST:FixedSpeed')]; break;
+        case 'counterUp': ch.counterUp = pct(f[1]); ch.counterUpF = fx('ST:FixedStatusDmgAdd'); break;
+        case 'healShift': ch.healShift = pct(f[1]) + fx('ST:BeCureAdd') / vb; break;
         case 'holyRestore': ch.holyRestore = { n: f[1], healPct, healFlat }; break;
         case 'holyRecup': ch.holyRecup = { dmg: f[1], healPct, healFlat }; break;
-        case 'shadowstep': ch.shadowstep = { spd: pct(f[1]), red: pct(f[2]) }; break;
+        case 'shadowstep': ch.shadowstep = { spd: pct(f[1]), red: pct(f[2]), spdF: fx('ST:FixedSpeed'), redF: fx('ST:FixedStatusDmgReduce') }; break;
         case 'flamingHeel': ch.flamingHeel = { r: f[1], coef, flat }; break;
-        case 'zeal': ch.zeal = pct(f[1]); break;
-        case 'sumPact': ch.sumPact = pct(f[1]); break;
+        case 'zeal': ch.zeal = pct(f[1]); ch.zealF = fx('ST:FixedAttack'); break;
+        case 'sumPact': ch.sumPact = pct(f[1]); ch.sumPactF = fx('ST:FixedMaxHp'); break;
         case 'elixir': ch.elixir = { start: f[1], max: f[2], every: f[3], healPct, healFlat }; break;
       }
     }
@@ -377,9 +421,9 @@ function buildMob(key, level, opts, sr, fix, uws) {
     u.affEl = { ...e.aff, phy: mean(e.aff) }; u.aegisEl = { ...e.aeg, phy: mean(e.aeg) };
   }
   // the elemental formula divides by the side's own rank bases: the monster's sub-rank when it has one, grown with
-  // the level past the sub-rank's cap (a 도가니 boss of 숙련 III at Lv130: mastery base 24,323, not 10,987)
+  // the level past the sub-rank's cap (mobBaseAt: a 신수 시련 boss of 숙련 III at Lv130 takes 24,323, not 10,987)
   const sub = mob.map ? MAP.get(mob.map).sr : sr || mob.sr;
-  if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = rankBaseAt(sub, level, 0); u.bAff = rankBaseAt(sub, level, 1); }
+  if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = mobBaseAt(sub, level, 0); u.bAff = mobBaseAt(sub, level, 1); }
   u.rk = rankGroup(sub); u.demon = !!mob.map; // Fantasia Ascent: the second rank table
   setSdr(u, st.sd || sdrOf(sub)); // its curve's skill-DMG reduction pair, or its sub-rank's
   const mc = opts.mobCoef != null ? opts.mobCoef : 1;
@@ -598,7 +642,7 @@ export function simulate(P, seed, log) {
   const U = P.units.map((t) => ({
     ...t, hp: t.hpMax, alive: !t.out, st: [], turnNo: 0, next: 0, pool: 0,
     cds: t.skills.map((k) => k.init), shield: 0, flip: t.team === 1, awoke: 0, elState: null, infN: 0, tideN: 0,
-    mAtk: 1, aAtk: 0, mDef: 1, aDef: 0, mSpd: 1, aSpd: 0, bBlock: 0, bCrit: 0, bDmg: 0, red: 1, vuln: 0, cold: 0, riven: 0, sigil: 0, wet: 0, blind: 0, moveAdd: 0, dodgeB: 0, bAcc: 0,
+    mAtk: 1, aAtk: 0, mDef: 1, aDef: 0, mSpd: 1, aSpd: 0, bBlock: 0, bCrit: 0, bDmg: 0, red: 1, vuln: 0, cold: 0, riven: 0, sigil: 0, wet: 0, blind: 0, moveAdd: 0, dodgeB: 0, bAcc: 0, fAdd: 0, fRed: 0, sigilF: 0,
     dmg: 0, taken: 0, healed: 0, kills: 0, lastAil: -9, ailStreak: 0,
     casts: 0, eye: 0, stone: 0, marks: 0, lossAcc: 0, supTurn: -1, supN: 0, petStk: 0, undyingUsed: false, above50: true, voidUsed: false, energy: 0, reactCast: -1,
   }));
@@ -616,7 +660,7 @@ export function simulate(P, seed, log) {
   for (const u of U) if (!u.pet) aliveCount[u.team]++;
   // monster passive stat multipliers: Cloud Veil stacks (ATK), Mettle of Trial stacks (ATK & DEF)
   const mettleF = (u) => { const m = u.mp && u.mp.mettle && u.mp.mettle[0]; return m ? 1 + m.v * Math.min(m.max, Math.floor((1 - u.hp / u.hpMax) / m.per + 1e-9)) : 1; };
-  const eAtk = (u) => Math.max(1, (u.atk * u.mAtk + u.aAtk) * (u.ch && u.ch.atkSh && u.shield > 0 ? 1 + u.ch.atkSh : 1) * (u.cloudN ? 1 + u.cloudN * u.cloudV : 1) * (u.mp ? mettleF(u) : 1));
+  const eAtk = (u) => Math.max(1, (u.ch && u.ch.atkSh && u.shield > 0 ? (u.atk * u.mAtk + u.aAtk) * (1 + u.ch.atkSh) + (u.ch.atkShF || 0) : u.atk * u.mAtk + u.aAtk) * (u.cloudN ? 1 + u.cloudN * u.cloudV : 1) * (u.mp ? mettleF(u) : 1));
   const eDef = (u) => Math.max(0, (u.def * u.mDef + u.aDef) * (u.mp ? mettleF(u) : 1));
   const eSpd = (u) => Math.max(1, (u.spd * u.mSpd + u.aSpd) * (u.mp ? mettleF(u) : 1)); // Mettle of Trial: ATK, DEF and SPD
   const interval = (u) => 100000 / Math.sqrt(eSpd(u) * rankScale(u.level));
@@ -638,6 +682,7 @@ export function simulate(P, seed, log) {
 
   function recalc(u) {
     let mAtk = 1, mDef = 1, mSpd = 1, aAtk = 0, aSpd = 0, bBlock = 0, bCrit = 0, bDmg = 0, red = 1, vuln = 0, cold = 0, riven = 0, sigil = 0, wet = 0, blind = 0, sh = 0, mv = 0, aDef = 0, dodgeB = 0, bAcc = 0;
+    let fAdd = 0, fRed = 0, sigilF = 0; // the fixed DMG dealt / taken numbers of Charm statuses (FixedStatusDmgAdd / Reduce / Vulnerable)
     let kAtk = 0, kDef = 0, kSpd = 0; // stacking debuffs (e.g. Fantomon DEF Reduction ×3) add on top of the strongest plain one
     for (const s of u.st) {
       switch (s.k) {
@@ -655,11 +700,11 @@ export function simulate(P, seed, log) {
         case 'spdUp': aSpd += s.v; mv += s.move || 0; break;
         case 'blockUp': bBlock += s.v; break;
         case 'critUp': bCrit += s.v; break;
-        case 'dmgUp': bDmg += s.v; break;
+        case 'dmgUp': bDmg += s.v; fAdd += s.f || 0; break;
         case 'boon': bDmg += s.v * s.n; break; // Underground Boon stacks
-        case 'dmgRed': red *= 1 - s.v; break;
+        case 'dmgRed': red *= 1 - s.v; fRed += s.f || 0; break;
         case 'vuln': vuln += s.v; break;
-        case 'sigil': sigil = Math.max(sigil, s.v); break;
+        case 'sigil': sigil = Math.max(sigil, s.v); sigilF = Math.max(sigilF, s.f || 0); break;
         case 'cold': cold = s.n; break;
         case 'riven': riven = s.n; break;
         case 'wet': wet = 1; break;
@@ -668,7 +713,7 @@ export function simulate(P, seed, log) {
       }
     }
     mAtk *= Math.max(0, 1 - kAtk); mDef *= Math.max(0, 1 - kDef); mSpd *= Math.max(0.1, 1 - kSpd);
-    Object.assign(u, { mAtk, mDef, mSpd, aAtk, aSpd, bBlock, bCrit, bDmg, red, vuln, cold, riven, sigil, wet, blind, shield: sh, moveAdd: mv, aDef, dodgeB, bAcc });
+    Object.assign(u, { mAtk, mDef, mSpd, aAtk, aSpd, bBlock, bCrit, bDmg, red, vuln, cold, riven, sigil, wet, blind, shield: sh, moveAdd: mv, aDef, dodgeB, bAcc, fAdd, fRed, sigilF });
   }
   const has = (u, k) => { for (const s of u.st) if (s.k === k) return s; return null; };
   /** replay log: status gained/refreshed (d = own turns left, n = stacks, b = buff, u = update of an existing one) */
@@ -706,7 +751,7 @@ export function simulate(P, seed, log) {
     if (aliveCount[t.team] <= 0) { B.over = true; B.winner = 1 - t.team; return; }
     if (by && by.alive && by.ch) {
       const c = by.ch;
-      if (c.spdKill) { const s = has(by, 'spdStk'); if (s) { s.n = Math.min(4, s.n + 1); recalc(by); stEv(by, s, true); } else addStatus(by, { k: 'spdStk', v: by.spd * c.spdKill, n: 1, exp: 1e9, buff: true }); }
+      if (c.spdKill) { const s = has(by, 'spdStk'); if (s) { s.n = Math.min(4, s.n + 1); recalc(by); stEv(by, s, true); } else addStatus(by, { k: 'spdStk', v: by.spd * c.spdKill + (c.spdKillF || 0), n: 1, exp: 1e9, buff: true }); }
       if (c.killSplash) { const k = c.killSplash, cx = t.x, cy = t.y; for (const f of U) if (f.alive && f.team !== by.team && dU(f, cx, cy) <= k.ar) hit(by, f, k.coef, k.flat, k.el, { noProc: 1, noReact: 1 }); }
     }
   }
@@ -780,12 +825,13 @@ export function simulate(P, seed, log) {
     else if (hpDmg >= t.hp && t.ch && t.ch.shadowVeng && !t.svUsed) { t.svUsed = true; shadow = true; hpDmg = t.hp - 1; }
     t.hp -= hpDmg; a.dmg += hpDmg; t.taken += hpDmg;
     if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d, k: o.kind || 0, hp: t.hp, sh: t.shield, el: o.el });
-    if (o.ls && hpDmg > 0) heal(a, a, hpDmg * o.ls); // lifesteal: the PvP rate is in o.ls, the governor already in the DMG
+    // lifesteal: the PvP rate is in o.ls, the governor already in the DMG; Screaming Blade's fixed part (o.lsF, per hit)
+    if ((o.ls || o.lsF) && hpDmg > 0) heal(a, a, hpDmg * (o.ls || 0) + (o.lsF || 0));
     // Decoy Clone: the HP it loses, the linked unit loses too (True DMG; shields still take it)
     if (t.clone && hpDmg > 0 && U[t.link] && U[t.link].alive) applyDamage(a, U[t.link], Math.max(1, Math.floor(hpDmg * (t.linkV || 1))), { el: o.el, kind: 4 });
     if (t.hp <= 0) { kill(t, a); return hpDmg; }
     // Shadow Form: DMG dealt up, and "combat skill cooldowns reduced by 2 turns"
-    if (shadow) { t.shadowF = 1; pvLabel(t, '섀도우 형태'); addStatus(t, { k: 'dmgUp', v: t.ch.shadowVeng, exp: t.turnNo + 1, buff: true, nd: 1, shadow: 1 }); if (t.cds) for (let i = 0; i < t.cds.length; i++) t.cds[i] = Math.max(0, t.cds[i] - 2); }
+    if (shadow) { t.shadowF = 1; pvLabel(t, '섀도우 형태'); addStatus(t, { k: 'dmgUp', v: t.ch.shadowVeng, f: t.ch.shadowVengF || 0, exp: t.turnNo + 1, buff: true, nd: 1, shadow: 1 }); if (t.cds) for (let i = 0; i < t.cds.length; i++) t.cds[i] = Math.max(0, t.cds[i] - 2); }
     if (hadShield && t.shield <= 0 && t.ch && t.ch.ripple && !B.over) chRipple(t);
     if (hpDmg > 0 && t.ch && (t.ch.overload || t.ch.shadowstep)) chLossStacks(t, hpDmg);
     if (hpDmg > 0 && B.elixir.length && t.hp < t.hpMax * 0.5 && t.hp + hpDmg >= t.hpMax * 0.5) chElixir(t);
@@ -795,7 +841,7 @@ export function simulate(P, seed, log) {
     if (t.ch && below && t.above50) for (const s of t.ch.shields) {
       if (s.when === 'below50' || (s.when === 'below50once' && !t.voidUsed)) {
         if (s.when === 'below50once') t.voidUsed = true;
-        addShield(t, t, (s.by === 'hp' ? t.hpMax : eDef(t)) * s.v, s.t, pvOf(s.pv));
+        addShield(t, t, (s.by === 'hp' ? t.hpMax : eDef(t)) * s.v + (s.f || 0), s.t, pvOf(s.pv));
         if (s.opt.dodge) addStatus(t, { k: 'dodgeUp', v: 0.5, exp: t.turnNo + s.opt.dodge, buff: true, uniq: 1 });
       }
     }
@@ -923,9 +969,9 @@ export function simulate(P, seed, log) {
       fired = true;
       if (r.inflict) tryStatus(t, a, r.inflict);
       else if (r.aoe) { ctrEv(t, a, r.name); for (const f of U.filter((x) => x.alive && x.team !== t.team && dUU(x, t) <= r.aoe)) hit(t, f, r.coef, r.flat, r.el, { noProc: 1, noReact: 1 }); }
-      else { ctrEv(t, a, r.name); hit(t, a, r.coef, r.flat, r.el, { base: (r.by === 'def' ? eDef(t) : eAtk(t)) * r.coef, noProc: 1, noReact: 1, mult: 1 + (c.counterUp || 0) }); }
+      else { ctrEv(t, a, r.name); hit(t, a, r.coef, r.flat, r.el, { base: (r.by === 'def' ? eDef(t) : eAtk(t)) * r.coef, noProc: 1, noReact: 1, mult: 1 + (c.counterUp || 0), fadd: c.counterUpF || 0 }); }
     }
-    if (c.reflect && t.shield > 0 && a.alive) { fired = true; ctrEv(t, a, c.reflectN || '반사'); applyDamage(t, a, Math.max(1, Math.floor(d * c.reflect)), { el: 'light', kind: 4 }); }
+    if (c.reflect && t.shield > 0 && a.alive) { fired = true; ctrEv(t, a, c.reflectN || '반사'); applyDamage(t, a, Math.max(1, Math.floor(d * c.reflect + (c.reflectF || 0))), { el: 'light', kind: 4 }); }
     if (fired) t.reactCast = B.castId;
   }
   /** one technique hit with all rolls */
@@ -935,6 +981,9 @@ export function simulate(P, seed, log) {
     const dg = t.dodge + t.dodgeB;
     if (dg > 0 && rnd() < dg) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 3, hp: t.hp, sh: t.shield, el }); return 0; }
     const atk = eAtk(a); let def = eDef(t), boost = o.boost || 0, redX = 1;
+    // fixed DMG dealt / taken (Charm statuses' FixedStatusDmgAdd − Reduce + Vulnerable): × coefficient over the
+    // defender's PlayerSkill scale, outside the DEF term like flat Crit DMG, never below −90% of the hit
+    let fx = (o.fadd || 0) + (a.fAdd || 0) - (t.fRed || 0) + (t.sigilF || 0);
     if (a.pierceUntil != null && a.pierceUntil >= a.turnNo && a.mp && a.mp.pierce) def *= 1 - a.mp.pierce[0].v;
     // stacking DMG reduction (StatusDmgReducePer): the game divides by 1 + the total (Field Guard 50 × 1.5% → ÷1.75)
     if (t.drN > 0) redX /= 1 + t.drN * t.drV;
@@ -945,10 +994,11 @@ export function simulate(P, seed, log) {
     if (t.strataN === 0 && t.strataV) redX *= 1 + t.strataV;
     if (a.ch) {
       const c = a.ch;
-      if (c.defIgnore) { let nb = 0; for (const s of a.st) if (s.buff) nb++; def *= 1 - Math.min(0.95, c.defIgnore + 0.1 * Math.min(3, nb)); }
-      for (const [m, v] of c.dmgUp) boost += v * upMode(m, a, t, o);
+      if (c.defIgnore) { let nb = 0; for (const s of a.st) if (s.buff) nb++; def = Math.max(0, def * (1 - Math.min(0.95, c.defIgnore + 0.1 * Math.min(3, nb))) - (c.defIgnoreF || 0)); }
+      for (const [m, v, f] of c.dmgUp) { const k = upMode(m, a, t, o); boost += v * k; fx += (f || 0) * k; }
     }
-    if (t.ch) for (const [m, v] of t.ch.dmgRed) redX *= 1 - Math.min(0.9, v * redMode(m, a, t));
+    if (t.ch) for (const [m, v, f] of t.ch.dmgRed) { const k = redMode(m, a, t); redX *= 1 - Math.min(0.9, v * k); fx -= (f || 0) * k; }
+    if (t.ch && t.ch.ownTurnRed && B.cur === t) fx -= t.ch.ownTurnRedF || 0;
     const em = elemMult(a, t, el);
     if (em <= 0) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 5, hp: t.hp, sh: t.shield, el }); return 0; } // element immunity (비전)
     // Damage(): (ATK × coefficient (or a custom value) ÷ (1 + the defender's PlayerSkillDmgReduceScale) + flat) × ATK/(ATK+DEF),
@@ -962,6 +1012,7 @@ export function simulate(P, seed, log) {
     const pvpA = P.pvp && t.kind === 'hero' ? a.pvpAdd || 0 : 0, pvpR = P.pvp && a.kind !== 'mob' ? t.pvpRes || 0 : 0;
     const mul = em * ((1 + a.dmgBoost + a.bDmg + boost + pveA + pvpA) / (1 + t.dmgRes + pveR + pvpR)) * ((1 + t.vuln + t.sigil) * t.red * redX);
     d = d / em * mul;
+    if (fx) d = Math.max(0.1 * d, d + fx * coef * mul / psdr);
     const acc = a.acc + (a.bAcc || 0) + (o.acc || 0);
     let kind = 0;
     const bc = t.blockRate + t.bBlock - 0.1 * t.riven - acc;
@@ -973,7 +1024,8 @@ export function simulate(P, seed, log) {
     if (P.balance) d *= (t.kind === 'hero' ? B.pvpScale : t.sum ? B.sumScale : 1) * B.gov;
     d *= o.mult || 1;
     d = Math.max(1, Math.floor(d));
-    const dealt = applyDamage(a, t, d, { doom: o.doom, kind, el, ls: (o.ls || 0) + (o.noProc ? 0 : (a.lsAll || 0) * (P.pvp && a.lsPv ? a.lsPv : 1) + (a.sipN ? a.sipN * a.sipV : 0)) });
+    const dealt = applyDamage(a, t, d, { doom: o.doom, kind, el, ls: (o.ls || 0) + (o.noProc ? 0 : (a.lsAll || 0) * (P.pvp && a.lsPv ? a.lsPv : 1) + (a.sipN ? a.sipN * a.sipV : 0)),
+      lsF: !o.noProc && a.lsF ? (a.lsF * coef * (P.pvp && a.lsPv ? a.lsPv : 1)) / psdr / (t.prosdr || 1) : 0 });
     if (!o.noProc && t.mp) mobPassiveStacks(t);
     // Element Shift (Yoldra): Fire technique DMG flips Frostchill → Blazing, Water technique DMG flips it back
     if (!o.noProc && t.alive && t.mp && t.mp.elShift) {
@@ -1039,7 +1091,7 @@ export function simulate(P, seed, log) {
     if (k === 'freeze' && a.ch && a.ch.shatter) { addStatus(t, { k, v, exp: t.turnNo + turns, uniq: 1, cast: B.castId, src: a.id, shatter: 1 }); return; }
     if (k === 'taunt') { addStatus(t, { k, src: a.id, exp: t.turnNo + turns, uniq: 1 }); return; }
     if (k === 'lacer') { addStatus(t, { k, src: a.id, coef: e.coef || 0, flat: e.flat || 0, exp: t.turnNo + turns, uniq: 1 }); return; }
-    addStatus(t, { k, v, exp: t.turnNo + turns, uniq: 1, cast: B.castId });
+    addStatus(t, { k, v, ...(e.f ? { f: e.f } : {}), exp: t.turnNo + turns, uniq: 1, cast: B.castId });
   }
   /** Erosion with game data (sid: the inflicting skill or Charm): one per caster and source; inflicting it again adds
    *  its duration to what is left (status sameBeh Paral, addDur, maxAddDur 100), as the tooltip says. Other damage over
@@ -1537,9 +1589,9 @@ export function simulate(P, seed, log) {
     if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y, sum: 1, hp: p.hpMax, owner: o.id });
     if (sm.stealth) addStatus(p, { k: 'stealth', exp: 1e9, buff: true, nd: 1 });
     const oc = o.ch;
-    if (oc && oc.sumAtk) addStatus(p, { k: 'atkUp', v: p.atk * oc.sumAtk, exp: 1e9, buff: true, nd: 1 });
+    if (oc && oc.sumAtk) addStatus(p, { k: 'atkUp', v: p.atk * oc.sumAtk + (oc.sumAtkF || 0), exp: 1e9, buff: true, nd: 1 });
     if (oc && oc.sumLife && !p.clone && p.life > 0) p.life = Math.max(1, p.life - oc.sumLife);
-    if (oc && oc.sumPact && !p.clone) { const add = Math.floor(p.hpMax * oc.sumPact); addStatus(p, { k: 'hpUp', v: add, exp: 1e9, buff: true, nd: 1 }); p.hpMax += add; p.hp += add; }
+    if (oc && oc.sumPact && !p.clone) { const add = Math.floor(p.hpMax * oc.sumPact + (oc.sumPactF || 0)); addStatus(p, { k: 'hpUp', v: add, exp: 1e9, buff: true, nd: 1 }); p.hpMax += add; p.hp += add; }
     if (oc && oc.sumPresence) chSumPresence(o);
     if (p.aura) { B.totem = true; for (const a of alliesOf(p)) totemAura(a); }
   }
@@ -1838,14 +1890,14 @@ export function simulate(P, seed, log) {
     if (t.lossSeq !== t.turnNo) { t.lossSeq = t.turnNo; t.lossAcc2 = 0; t.lossN15 = 0; t.lossN10 = 0; }
     t.lossAcc2 += d;
     const c = t.ch;
-    if (c.overload) while (t.lossAcc2 >= (t.lossN15 + 1) * 0.15 * t.hpMax) { t.lossN15++; addShield(t, t, t.hpMax * c.overload, 2, chR(t, 'overload')); }
+    if (c.overload) while (t.lossAcc2 >= (t.lossN15 + 1) * 0.15 * t.hpMax) { t.lossN15++; addShield(t, t, t.hpMax * c.overload + (c.overloadF || 0), 2, chR(t, 'overload')); }
     if (c.shadowstep) while (t.lossAcc2 >= (t.lossN10 + 1) * 0.1 * t.hpMax) {
       t.lossN10++;
       const s = t.st.find((x) => x.k === 'shStep');
       if (s) { s.n = Math.min(5, s.n + 1); s.exp = t.turnNo + 2; } else addStatus(t, { k: 'shStep', n: 1, exp: t.turnNo + 2, buff: true });
       const n = t.st.find((x) => x.k === 'shStep').n;
       for (let i = t.st.length - 1; i >= 0; i--) if (t.st[i].shStepPart) t.st.splice(i, 1);
-      t.st.push({ k: 'dmgRed', v: c.shadowstep.red * n, exp: t.turnNo + 2, buff: true, shStepPart: 1 }, { k: 'spdUp', v: t.spd * c.shadowstep.spd * n, exp: t.turnNo + 2, buff: true, shStepPart: 1 });
+      t.st.push({ k: 'dmgRed', v: c.shadowstep.red * n, f: (c.shadowstep.redF || 0) * n, exp: t.turnNo + 2, buff: true, shStepPart: 1 }, { k: 'spdUp', v: (t.spd * c.shadowstep.spd + (c.shadowstep.spdF || 0)) * n, exp: t.turnNo + 2, buff: true, shStepPart: 1 });
       recalc(t);
     }
   }
@@ -1866,7 +1918,7 @@ export function simulate(P, seed, log) {
   function chSumPresence(o, leaving) {
     const on = U.some((p) => p.sum && !p.clone && p.alive && p !== leaving && p.owner === o.id);
     const i = o.st.findIndex((x) => x.spa);
-    if (on && i < 0) addStatus(o, { k: 'atkUp', v: o.atk * o.ch.sumPresence, exp: 1e9, buff: true, nd: 1, spa: 1 });
+    if (on && i < 0) addStatus(o, { k: 'atkUp', v: o.atk * o.ch.sumPresence + (o.ch.sumPresenceF || 0), exp: 1e9, buff: true, nd: 1, spa: 1 });
     else if (!on && i >= 0) { removeStatus(o, i); recalc(o); }
   }
   function chOnCast(u, s) {
@@ -1878,7 +1930,7 @@ export function simulate(P, seed, log) {
       const z = u.st.find((x) => x.k === 'zeal');
       if (z) { z.n++; z.v = u.atk * c.zeal * 0.1 * z.n; } else addStatus(u, { k: 'zeal', n: 1, v: u.atk * c.zeal * 0.1, exp: 1e9, buff: true, nd: 1 });
       const z2 = u.st.find((x) => x.k === 'zeal');
-      if (z2.n >= 6) { u.st.splice(u.st.indexOf(z2), 1); pvLabel(u, '홍련의 투지'); addStatus(u, { k: 'zealR', v: u.atk * c.zeal, exp: u.turnNo + 2, buff: true, nd: 1 }); }
+      if (z2.n >= 6) { u.st.splice(u.st.indexOf(z2), 1); pvLabel(u, '홍련의 투지'); addStatus(u, { k: 'zealR', v: u.atk * c.zeal + (c.zealF || 0), exp: u.turnNo + 2, buff: true, nd: 1 }); }
       recalc(u);
     }
   }
@@ -1892,8 +1944,8 @@ export function simulate(P, seed, log) {
     if (c.vigil) { for (const f of U) if (f.vigilBy === u.id) f.vigilBy = null; const al = U.filter((f) => f.alive && f.team === u.team && f !== u && f.kind === 'hero'); if (al.length) al.reduce((b, f) => (f.hp / f.hpMax < b.hp / b.hpMax ? f : b), al[0]).vigilBy = u.id; }
     // Mantra of Blessings / Falling Dark Star: until this unit's next turn
     for (const f of U) for (let i = f.st.length - 1; i >= 0; i--) if (f.st[i].tillSrc === u.id) { removeStatus(f, i); recalc(f); }
-    if (c.mantra) { const al = U.filter((f) => f.alive && f.team === u.team && !f.sum && !f.pet); if (al.length) addStatus(al.reduce((b, f) => (eAtk(f) > eAtk(b) ? f : b), al[0]), { k: 'dmgUp', v: c.mantra, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); }
-    if (c.darkStar) { const r = Math.floor(rnd() * 3), v = c.darkStar[r]; if (r === 0) addStatus(u, { k: 'atkUp', v: u.atk * v, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); else if (r === 1) { const add = Math.floor(u.hpMax * v); addStatus(u, { k: 'hpUp', v: add, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); u.hpMax += add; u.hp += add; } else addStatus(u, { k: 'spdUp', v: u.spd * v, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); }
+    if (c.mantra) { const al = U.filter((f) => f.alive && f.team === u.team && !f.sum && !f.pet); if (al.length) addStatus(al.reduce((b, f) => (eAtk(f) > eAtk(b) ? f : b), al[0]), { k: 'dmgUp', v: c.mantra, f: c.mantraF || 0, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); }
+    if (c.darkStar) { const r = Math.floor(rnd() * 3), v = c.darkStar[r], fv = (c.darkStarF || [])[r] || 0; if (r === 0) addStatus(u, { k: 'atkUp', v: u.atk * v + fv, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); else if (r === 1) { const add = Math.floor(u.hpMax * v + fv); addStatus(u, { k: 'hpUp', v: add, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); u.hpMax += add; u.hp += add; } else addStatus(u, { k: 'spdUp', v: u.spd * v + fv, exp: 1e9, buff: true, nd: 1, tillSrc: u.id }); }
     if (c.sumPresence) chSumPresence(u);
     // Rejuvenating Elixir: one more potion every 3 turns (up to 5)
     if (c.elixir && u.turnNo % c.elixir.every === 0) u.potions = Math.min(c.elixir.max, (u.potions || 0) + 1);
@@ -1901,7 +1953,7 @@ export function simulate(P, seed, log) {
   function chTurnEnd(u) {
     const c = u.ch, idle = (u.tCasts || 0) === u.tc0;
     // Frost Guard: no technique this turn → Icebound (DMG RES) until the next turn starts
-    if (c.frostGuard && idle) addStatus(u, { k: 'dmgRed', v: c.frostGuard.v, exp: 1e9, buff: true, nd: 1, ice: 1 });
+    if (c.frostGuard && idle) addStatus(u, { k: 'dmgRed', v: c.frostGuard.v, f: c.frostGuard.f || 0, exp: 1e9, buff: true, nd: 1, ice: 1 });
     // Holy Recuperation: no technique this turn → a heal, and +50% DMG next turn
     if (c.holyRecup && idle) { heal(u, u, u.hpMax * c.holyRecup.healPct + c.holyRecup.healFlat, chR(u, 'holyRecup')); addStatus(u, { k: 'dmgUp', v: c.holyRecup.dmg, exp: u.turnNo + 1, buff: true }); }
     // Fiery Rejuvenation: burning cells within 2 grids → a heal, +10% for each one beyond the first (up to 5)
@@ -2262,13 +2314,13 @@ export function simulate(P, seed, log) {
     }
     const c = u.ch, perm = { exp: 1e9, buff: true };
     if (c) {
-      for (const s of c.shields) if (s.when === 'pre') addShield(u, u, (s.by === 'hp' ? u.hpMax : u.def) * s.v, s.t, pvOf(s.pv));
-      if (c.soulProt) { const h = Math.floor(u.hp * 0.5); u.hp -= h; addStatus(u, { ...perm, k: 'shield', v: h, src: u.id }); }
-      if (c.soulfire) { u.hp = Math.max(1, Math.ceil(u.hp * 0.5)); addStatus(u, { ...perm, k: 'dmgRed', v: c.soulfire }); }
+      for (const s of c.shields) if (s.when === 'pre') addShield(u, u, (s.by === 'hp' ? u.hpMax : u.def) * s.v + (s.f || 0), s.t, pvOf(s.pv));
+      if (c.soulProt) { const h = Math.floor(u.hp * 0.5); u.hp -= h; addStatus(u, { ...perm, k: 'shield', v: h + Math.floor(c.soulProtF || 0), src: u.id }); }
+      if (c.soulfire) { u.hp = Math.max(1, Math.ceil(u.hp * 0.5)); addStatus(u, { ...perm, k: 'dmgRed', v: c.soulfire, f: c.soulfireF || 0 }); }
       if (c.rapid) for (let i = 0; i < u.cds.length; i++) if (u.cds[i] > 0) u.cds[i]--;
       if (c.elixir) { u.potions = c.elixir.start; B.elixir.push(u); }
       // Iron Fortress: "해당 효과는 유일" — a second wearer's buff replaces the first on an ally, it does not add to it
-      if (c.ironFort) for (const f of U) if (f.alive && f.team === u.team && f.kind === 'hero' && Math.max(Math.abs(f.x - u.x), Math.abs(f.y - u.y)) <= 3) addStatus(f, { ...perm, k: 'defUp', v: u.def * c.ironFort, uniq: 1, sid: 'c10571', src: u.id });
+      if (c.ironFort) for (const f of U) if (f.alive && f.team === u.team && f.kind === 'hero' && Math.max(Math.abs(f.x - u.x), Math.abs(f.y - u.y)) <= 3) addStatus(f, { ...perm, k: 'defUp', v: u.def * c.ironFort + (c.ironFortF || 0), uniq: 1, sid: 'c10571', src: u.id });
     }
     if (u.petI != null) {
       const p = U[u.petI], sp = p.sup, v = sp.v;
