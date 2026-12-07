@@ -95,9 +95,25 @@ export function rankGap(ra, rb, demon) {
   if (demon) n *= 1 + Math.abs((DEMON_DMG[ra] || 0) - (DEMON_DMG[rb] || 0));
   return oa > ob ? n : 1 / n;
 }
-/** the bases a character's stats-screen numbers are read against: its sub-rank's, or the level's when no rank is set */
-export const statBases = (level, rank) => { const r = rank && RANK_BASE && RANK_BASE[rank]; return { val: r ? r[2] : LV.crit[lvi(level)] || 1, eff: r ? r[3] : LV.eres[lvi(level)] || 1 }; };
 export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
+/* a sub-rank's base at a level (i: 0 mastery / resistance, 1 affinity / aegis, 2 the "+" number of Crit Rate, Crit RES,
+   Block Rate, Accuracy, 3 Effect Hit / RES). Up to the sub-rank's level cap it is RANK_BASE. Past the cap it grows with
+   the level: the level table (LV), without the steps the table takes where a higher rank group begins (Lv101 ×5.01
+   crit · ×4.81 mastery · ×4.95 Effect · ×0.97 affinity, Lv131, Lv161, …). The game's stats screen: 파주시, 숙련 III at
+   Lv116, Crit Rate 14.3% + 5,690 with 마력격류 (+20%) shows 69% → 5,690 is 34.7% → base ≈ 16,400 = LV.crit[116]
+   82,129 ÷ 5.01 (the rank's own 8,927 gave 63.7%, 98% in all) */
+const BKEY = ['mas', 'aff', 'crit', 'eres'];
+const GSTEPS = SUBRANKS.filter((k, i) => i + 1 < SUBRANKS.length && rankGroup(k) !== rankGroup(SUBRANKS[i + 1])).map((k) => RANK_BASE[k][4] + 1);
+export function rankBaseAt(sr, level, i) {
+  const r = RANK_BASE[sr], L = lvi(level);
+  if (L <= r[4]) return r[i];
+  const T = LV[BKEY[i]]; let v = T[L];
+  for (const b of GSTEPS) if (b > r[4] && b <= L) v /= T[b] / T[b - 1];
+  return v;
+}
+/** the bases a character's stats-screen numbers are read against: its sub-rank's (grown past its level cap), or the
+ * level's when no rank is set */
+export const statBases = (level, rank) => { const r = rank && RANK_BASE && RANK_BASE[rank]; return { val: r ? rankBaseAt(rank, level, 2) : LV.crit[lvi(level)] || 1, eff: r ? rankBaseAt(rank, level, 3) : LV.eres[lvi(level)] || 1 }; };
 /** the lowest sub-rank a character of this level can hold (the first whose level cap reaches it) */
 export const subOfLevel = (level) => SUBRANKS.find((k) => RANK_BASE[k][4] >= Math.floor(level)) || SUBRANKS[SUBRANKS.length - 1];
 /** a sub-rank's PlayerSkill / ProSkillDmgReduceScale (the defender's divisors in Damage()) */
@@ -141,12 +157,12 @@ function buildHero(d, opts) {
   // Efficiency (added on a crit / removed on a block, scaled by the skill coefficient), flat Effect Hit / RES,
   // affinity and aegis per element (physical hits use their mean)
   const l0 = lvi(u.level), sr = d.rank && RANK_BASE && RANK_BASE[d.rank] ? d.rank : null;
-  if (sr) { u.sr = sr; u.rk = rankGroup(sr); u.bMas = RANK_BASE[sr][0]; u.bAff = RANK_BASE[sr][1]; }
+  if (sr) { u.sr = sr; u.rk = rankGroup(sr); u.bMas = rankBaseAt(sr, u.level, 0); u.bAff = rankBaseAt(sr, u.level, 1); }
   // Damage(): the defender's rank divides the skill DMG it takes (no rank set: the lowest sub-rank of the level)
   u.sub = sr || subOfLevel(u.level); setSdr(u, sdrOf(u.sub));
   // the ranks of the equipped Techniques and Charms (Beauty of Balance II compares their average with the server's)
   u.skRanks = [...(d.skills || []), ...(d.charms || [])].filter((x) => x && !x.custom && x.id).map((x) => clamp(x.rank || 1, 1, 34));
-  const vb = sr ? RANK_BASE[sr][2] : LV.crit[l0] || 1, eb = sr ? RANK_BASE[sr][3] : LV.eres[l0] || 1, num = (v) => (v != null && v !== '' ? +v || 0 : null);
+  const vb = sr ? rankBaseAt(sr, u.level, 2) : LV.crit[l0] || 1, eb = sr ? rankBaseAt(sr, u.level, 3) : LV.eres[l0] || 1, num = (v) => (v != null && v !== '' ? +v || 0 : null);
   u.critRate += (num(d.critRateV) || 0) / vb; u.critRes += (num(d.critResV) || 0) / vb; u.blockRate += (num(d.blockRateV) || 0) / vb; u.acc += (num(d.accV) || 0) / vb;
   u.critPowV = num(d.critDmgV) || 0; u.blockValV = num(d.blockEffV) || 0;
   if (num(d.effHitV) != null) u.effHit = num(d.effHitV) / eb;
@@ -181,10 +197,10 @@ function compileCharms(list, u) {
   const l = lvi(u.level);
   // rating stats (mastery, affinity, element / physical resistance, Effect Hit) are measured against the sub-rank's
   // bases, and the level tables step up with the next rank (Lv100 → 101: mastery / crit / Effect Hit bases ×5). A
-  // character still below that rank (숙련 III at Lv103) takes them at its rank's level cap, so a charm's rating stays
-  // the same share of the bases that divide it (at the cap the tables equal RANK_BASE)
-  const cap = u.sr && RANK_BASE[u.sr] ? RANK_BASE[u.sr][4] : 0, lr = cap && cap < u.level ? lvi(cap) : l;
-  const lvOf = (curve) => (curve === 'mas' || curve === 'aff' || curve === 'eres' || curve === 'crit' ? lr : l);
+  // character still below that rank (숙련 III at Lv116) takes them at its own base (rankBaseAt: the level table without
+  // that step), so a charm's rating stays the same share of the bases that divide it
+  const cap = u.sr && RANK_BASE[u.sr] ? RANK_BASE[u.sr][4] : 0, past = cap && cap < l;
+  const lvv = (curve) => (past && BKEY.includes(curve) ? rankBaseAt(u.sr, l, BKEY.indexOf(curve)) : LV[curve][l]);
   for (const sl of list || []) {
     const c = sl && CHARM.get(sl.id); if (!c || !c.fx) continue;
     any = true;
@@ -195,9 +211,9 @@ function compileCharms(list, u) {
     for (const f of c.fx) {
       switch (f[0]) {
         case 'stat': if (f[1] === 'healUp') u.healUp += pct(f[2]); else u[f[1]] += pct(f[2]); break;
-        case 'flat': { const v = f[2][0] * R * f[2][1] * LV[f[2][2]][lvOf(f[2][2])]; if (f[1] === 'hp') u.hpMax += Math.round(v); else if (f[1] === 'effHit') u.effHit += v / LV.eres[lvOf('eres')]; else u[f[1]] += Math.round(v); break; }
-        case 'aff': u.affEl[f[1]] = (u.affEl[f[1]] || 0) + f[2][0] * R * f[2][1] * LV[f[2][2]][lvOf(f[2][2])]; break;
-        case 'harmony': { const els = new Set(u.skills.filter((k) => k.s.kind === 'dmg' && k.s.el !== 'phy').map((k) => k.s.el)); u.mastery += Math.round(f[1][0] * R * f[1][1] * LV[f[1][2]][lvOf(f[1][2])] * Math.min(4, els.size)); break; }
+        case 'flat': { const v = f[2][0] * R * f[2][1] * lvv(f[2][2]); if (f[1] === 'hp') u.hpMax += Math.round(v); else if (f[1] === 'effHit') u.effHit += v / lvv('eres'); else u[f[1]] += Math.round(v); break; }
+        case 'aff': u.affEl[f[1]] = (u.affEl[f[1]] || 0) + f[2][0] * R * f[2][1] * lvv(f[2][2]); break;
+        case 'harmony': { const els = new Set(u.skills.filter((k) => k.s.kind === 'dmg' && k.s.el !== 'phy').map((k) => k.s.el)); u.mastery += Math.round(f[1][0] * R * f[1][1] * lvv(f[1][2]) * Math.min(4, els.size)); break; }
         case 'proc': ch.procs.push({ on: f[1], p: f[2], el: f[3], ar: f[4], opt: f[5] || {}, coef, flat }); break;
         // a Charm's own Erosion (Shadow Erosion, Cursed Armor's, Linked Misfortune's extra one) ticks with that Charm's
         // coefficient and fixed part at its rank (game data: statuses 24222 / 24486 / 24472 → skills 11360 / 12650 / 12540)
@@ -360,9 +376,10 @@ function buildMob(key, level, opts, sr, fix, uws) {
     u.mastery = e.mast || 0; u.phyMastery = e.pmast || 0; u.res = e.eres || 0; u.phyRes = e.pres || 0;
     u.affEl = { ...e.aff, phy: mean(e.aff) }; u.aegisEl = { ...e.aeg, phy: mean(e.aeg) };
   }
-  // the elemental formula divides by the side's own rank bases: the monster's sub-rank when it has one
+  // the elemental formula divides by the side's own rank bases: the monster's sub-rank when it has one, grown with
+  // the level past the sub-rank's cap (a 도가니 boss of 숙련 III at Lv130: mastery base 24,323, not 10,987)
   const sub = mob.map ? MAP.get(mob.map).sr : sr || mob.sr;
-  if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = RANK_BASE[sub][0]; u.bAff = RANK_BASE[sub][1]; }
+  if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = rankBaseAt(sub, level, 0); u.bAff = rankBaseAt(sub, level, 1); }
   u.rk = rankGroup(sub); u.demon = !!mob.map; // Fantasia Ascent: the second rank table
   setSdr(u, st.sd || sdrOf(sub)); // its curve's skill-DMG reduction pair, or its sub-rank's
   const mc = opts.mobCoef != null ? opts.mobCoef : 1;

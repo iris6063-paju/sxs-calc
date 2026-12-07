@@ -1,5 +1,5 @@
 // Character Stats screen rules: node tools/test_stats.mjs
-import { heroBase, prepare, simulate, ALL_MOBS, statBases } from '../js/engine.js';
+import { heroBase, prepare, simulate, ALL_MOBS, statBases, rankBaseAt } from '../js/engine.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
@@ -31,6 +31,15 @@ const hits = (h, seed = 3) => { const P = prepare({ mode: 'pve', roundCap: 4, te
 // Effect Hit is a flat number over the rank's base
 {
   ok(statBases(L, 'Saint1').eff === 112896 && statBases(L).eff > 0, 'Effect base: Master I 112,896, by level without a rank');
+}
+// past the sub-rank's level cap the bases grow with the level (the level table without its step at Lv101): the game's
+// stats screen for 숙련 III at Lv116, Crit Rate 14.3% + 5,690 with 마력격류 rank 15 (+20%), shows 69%
+{
+  ok(statBases(100, 'Silver3').val === 8927 && statBases(L, 'Gold3').val === 99040 && rankBaseAt('Gold1', 105, 2) === 69975, 'up to the level cap: the sub-rank base');
+  const u = prepare({ mode: 'pve', roundCap: 2, teams: [[hero({ level: 116, rank: 'Silver3', critRate: 14.3, critRateV: 5690, charms: [{ id: 10554, rank: 15 }] })], [foe]] }).units[0];
+  ok(Math.abs(u.critRate - 0.69) < 0.005, `숙련 III Lv116: 14.3% + 5,690 + 마력격류 20% = ${(u.critRate * 100).toFixed(1)}% (game 69%)`);
+  const boss = Math.round(rankBaseAt('Silver3', 130, 0));
+  ok(boss === 24323 && Math.round(rankBaseAt('Silver3', 130, 1)) === 8935, `숙련 III at Lv130 (도가니 boss): mastery base ${boss}, affinity base ${Math.round(rankBaseAt('Silver3', 130, 1))}`);
 }
 console.log(bad ? `FAILURES: ${bad}` : 'all stats-screen tests passed');
 process.exit(bad ? 1 : 0);
