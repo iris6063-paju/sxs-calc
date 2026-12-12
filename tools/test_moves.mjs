@@ -89,5 +89,18 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
   for (const e of r.events) { if (e.e === 'move') pos[e.u] = [e.x, e.y]; if (e.e === 'cast' && e.u === 0) dists.push(Math.abs(pos[0][0] - pos[1][0]) + Math.abs(pos[0][1] - pos[1][1])); }
   ok(dists.length >= 2 && dists.every((d) => d === s.tg.r), `a mage casts Water Shot from the edge of its range (distances ${dists.join(', ')}, range ${s.tg.r})`);
 }
+// battle-start casts the game's AI plans like a turn (duel.json startCast "ai"): 싸움 걸기 walks up to the knight's
+// movement first, so a monster starting 7 grids away is taunted before the battle and its first turn hits the knight;
+// 광검진 (startCast "self") is cast where the Guardian stands
+{
+  const small = ALL_MOBS.find((m) => m.ty === 0 && /\|0$/.test(m.k));
+  const run = (ids, cls) => { const P = prepare({ mode: 'pve', roundCap: 2, teams: [[hero(cls, ids, { name: '기사', cell: [10, 6], spd: b.spd })], [{ kind: 'mob', uid: 'x', key: small.k, level: lv, count: 1, cell: [10, 13] }]] }); const r = simulate(P, 1, true); const ft = r.events.findIndex((e) => e.e === 'turn'); return { P, ev: r.events, pre: r.events.slice(0, ft) }; };
+  const { P, ev, pre } = run([10049], 'Huwei'), mi = P.units.findIndex((u) => u.kind === 'mob');
+  const mt = ev.findIndex((e) => e.e === 'turn' && e.u === mi), nx = ev.findIndex((e, i) => i > mt && e.e === 'turn');
+  const hits = ev.slice(mt, nx < 0 ? undefined : nx).filter((e) => e.e === 'hit' && e.a === mi);
+  ok(pre.some((e) => e.e === 'move' && e.u === 0) && pre.some((e) => e.e === 'st' && e.k === 'taunt' && e.on && e.t === mi) && hits.length > 0 && hits.every((e) => e.t === 0), `싸움 걸기: walks before the battle, taunts a monster 7 grids away, its first turn hits the knight (${hits.length} hits)`);
+  const g = run([10083], 'Shouhuzhe');
+  ok(g.pre.some((e) => e.e === 'cast') && !g.pre.some((e) => e.e === 'move'), '광검진: cast before the battle where the Guardian stands');
+}
 console.log(bad ? `FAILURES: ${bad}` : 'all movement / size tests passed');
 process.exit(bad ? 1 : 0);

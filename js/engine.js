@@ -36,6 +36,10 @@ const CURE_BASE = 16.667;   // SkillFixedCure / SkillFixedShield base ≈ 16.67 
 const STAT_BASE = 0.8333;   // StatusFixedAdd base ≈ 0.833 × SkillFixedAttack base
 const DOT_COEF = 0.25;      // assumed: damage-over-time tick = 25% ATK (not published)
 const CONTROL = { stun: 1, freeze: 1, immob: 1, frenzy: 1 };
+/* battle-start Techniques the game's AI plans like a turn (duel.json skills startCast "ai"): the caster first walks
+   up to its movement, then casts. 싸움 걸기 (3-grid taunt) reaches enemies that start out of range, so the taunt
+   is on from the first turn. Other battle-start casts (startCast "self") stay where the unit stands. */
+const PRE_AI = new Set([10049, 10060, 10066, 10086]); // 싸움 걸기, 허공의 축복, 승리의 외침, 질풍 가속
 const EL_KO = { phy: '물리', wind: '바람', water: '물', fire: '불', light: '빛', dark: '어둠', chaos: '혼돈' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lvi = (l) => clamp(Math.floor(l), 1, MAXLV);
@@ -2110,9 +2114,9 @@ export function simulate(P, seed, log) {
       if (!pre) u.pool -= pl.walk;
       kitCast(u, k, pl);
     } else if (s.kind === 'dmg') {
-      const pl = plan(u, s, pre ? 0 : u.pool, aimFoes(u), !!keep);
+      const pl = plan(u, s, pre && !PRE_AI.has(s.id) ? 0 : u.pool, aimFoes(u), !!keep);
       if (!pl || !pl.targets.length) return 0;
-      if (!pre) u.pool -= pl.walk;
+      if (!pre || PRE_AI.has(s.id)) u.pool -= pl.walk;
       castDamage(u, k, pl, pre);
     } else if (s.kind === 'rune') castRune(u, k); // Void Chant can be cast while taunted
     else {
@@ -2122,7 +2126,7 @@ export function simulate(P, seed, log) {
       else if (s.kind === 'advance') { if (!castAdvance(u, k)) return 0; }
       else {
         // heals / shields / buffs on allies: walk to the cell the game's AI would pick first (not before the battle)
-        const sp = !pre && supSpec(s); if (sp) supMove(u, sp, s.kind === 'heal' && lastCast(u, i));
+        const sp = (!pre || PRE_AI.has(s.id)) && supSpec(s); if (sp) supMove(u, sp, s.kind === 'heal' && lastCast(u, i));
         if (!castSupport(u, k)) return 0;
       }
     }
@@ -2338,7 +2342,9 @@ export function simulate(P, seed, log) {
   const preKey = new Map(U.map((u) => [u, rnd()]));
   for (const u of U.slice().sort((a, b) => b.spd - a.spd || preKey.get(a) - preKey.get(b))) {
     if (B.over) break;
-    for (let i = 0; i < u.skills.length; i++) if (u.skills[i].s.pre && u.alive) tryCast(u, i, true);
+    // each AI-planned one walks with the unit's full movement (the game plans every battle-start cast on its own)
+    for (let i = 0; i < u.skills.length; i++) if (u.skills[i].s.pre && u.alive) { u.pool = PRE_AI.has(u.skills[i].s.id) && !has(u, 'immob') ? u.move + u.moveAdd : 0; tryCast(u, i, true); }
+    u.pool = 0;
   }
   /* ── main loop ── */
   for (const u of U) u.next = interval(u) * (1 + rnd() * 1e-6);
