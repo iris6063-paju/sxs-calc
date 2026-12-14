@@ -25,7 +25,7 @@ for (const p of PETS) for (const adult of [false, true]) {
 }
 console.log('smoke:', PETS.length, 'pets × baby/adult');
 
-const evs = (id, adult, extra = {}) => { const { P, out } = run({ mode: 'pve', roundCap: 12, teams: [[hero(petOf(id, adult), extra)], [foe()]] }, 4); return { P, ev: out.flatMap((r) => r.events) }; };
+const evs = (id, adult, extra = {}, foes = foe()) => { const { P, out } = run({ mode: 'pve', roundCap: 12, teams: [[hero(petOf(id, adult), extra)], [foes]] }, 4); return { P, ev: out.flatMap((r) => r.events) }; };
 const pid = (en) => PETS.find((p) => p.en === en).id;
 
 // 2) 나이트군: DEF Reduction stacks up to 3
@@ -69,9 +69,22 @@ for (const [en, kind] of [['Armopi', 'shield'], ['Luminarch Steed', 'buff']]) {
   const { ev } = evs(pid('Aegiswing'), false);
   ok(ev.some((e) => e.e === 'cast' && /봉인 해제/.test(e.n)), '핌핌 Guardian Angel ends → 봉인 해제');
 }
+// 6b) a materialized Fantomon takes its stats from the owner (PetEntity, game data), not from the entered Fantomon
+// stats (a user's 핌핌: SPD 15,200 next to an owner at 187,000 never got a turn in 10 rounds), and acts with its skills
+{
+  const owner = { ...hero(null), cls: 'Dunjiashi', level: 114, rank: 'Silver3', atk: 185000, def: 289000, hp: 943000, spd: 184000 };
+  const pim = { id: pid('Aegiswing'), rank: 6, adult: true, atk: 19800, def: 19100, hp: 84300, spd: 15200 };
+  const setup = { mode: 'pve', roundCap: 10, teams: [[{ ...owner, pet: pim }], [{ kind: 'mob', key: '3704|3', level: 130, sr: 'Silver3', count: 1, fix: [72e9, 109546, 142569, 58281, 11.43, 50, 5.71, 11.43, 100, 5.71, 5.02, 4.61, 2863, 2863, 0, 0, 0, 0, 1790, 1790, 1400, 2200] }]] };
+  const P = prepare(setup), p = P.units.find((u) => u.kind === 'pet'), m = p.matSt;
+  ok(m && m.spd > 184000 * 0.5795 && m.atk > 185000 * 0.5185 && m.hpMax > 943000 * 0.495, `핌핌 materialized from the owner: SPD ${m && m.spd} · ATK ${m && m.atk} · HP ${m && m.hpMax} (entered SPD 15,200)`);
+  const ev = [0, 1, 2, 3].flatMap((s) => simulate(P, 700 + s, true).events);
+  const turns = ev.filter((e) => e.e === 'turn' && e.u === p.id).length, casts = ev.filter((e) => e.e === 'cast' && e.u === p.id && /광휘의 고리|신성한 응징/.test(e.n)).length;
+  ok(ev.some((e) => e.e === 'spawn' && e.u === p.id) && turns >= 4 && casts >= 4, `핌핌 materializes, takes turns and casts its skills (${turns} turns, ${casts} casts in 4 fights)`);
+}
 // 7) 헥시티 adult fades after 3 turns with a burst
 {
-  const { ev } = evs(pid('Hexitty'), true);
+  // a materialized Fantomon's fixed stats outgrow heroBase's: a bigger pack keeps the fight going past its 3 turns
+  const { ev } = evs(pid('Hexitty'), true, {}, { ...foe(), level: lv + 40, count: 6 });
   ok(ev.some((e) => e.e === 'cast' && /덧없는 환영/.test(e.n)), '헥시티 Evanescent Phantom burst fires');
   ok(ev.filter((e) => e.e === 'spawn').length >= 2, `헥시티 re-materializes after fading (${ev.filter((e) => e.e === 'spawn').length} spawns in 4 fights)`);
 }

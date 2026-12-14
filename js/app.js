@@ -405,7 +405,7 @@ function petBlock(u) {
       <div class="petsk"><div class="pnm"><b>지원 · ${esc(sp.ko || sp.en)}</b> <small class="en">${esc(sp.en)}</small></div>
         <div class="sum" style="margin-left:0"><span class="tag el" style="background:${(EL[sp.el] || EL.none).c}">${(EL[sp.el] || EL.none).ko}</span>${tag(SUP_KO[sp.k] || sp.k, sp.k === 'none' ? 'warn' : '')}${sp.c ? tag(`${sp.c[q]}%${sp.ar ? ' · 주변 ' + sp.ar + '칸' : ''}`) : ''}${sp.lim ? tag('턴당 1회') : ''}${((pt.adult && p.mat && sp.effAdult) || sp.eff || []).map(petEffTag).join('')}${sp.dispelBuff ? tag('버프 1개 해제') : ''}${petExtraTags(sp)}</div>
         ${sp.d ? `<div class="desc">${esc(sp.d)}</div>` : ''}</div>
-      ${pt.adult && p.mat ? `<div class="note" style="margin-left:0">실체화: 에너지 ${p.mat.init}/${p.mat.cap}에서 시작, 턴당 +50 · 피격당 +6 → 가득 차면 실체화해 아래 스킬을 순서대로 사용 (사라지면 에너지가 다시 찹니다)</div>` + p.skills.map((s, i) => {
+      ${pt.adult && p.mat ? `<div class="note" style="margin-left:0">실체화: 에너지 ${p.mat.init}/${p.mat.cap}에서 시작, 턴당 +50 · 피격당 +6 → 가득 차면 실체화해 아래 스킬을 순서대로 사용 (사라지면 에너지가 다시 찹니다). 실체화한 판타몬의 능력치는 캐릭터 능력치 × 계승 비율 + 레벨 고정값(게임 자료)이고, 위 입력값은 지원 스킬에 씁니다</div>` + p.skills.map((s, i) => {
         const n = s.kind === 'heal' ? { healPct: s.hv[q] / 100, healFlat: 0 } : s.kind === 'dmg' ? { coef: s.c[q] / 100, flat: 0 } : { bv: s.bv ? s.bv[q] / 100 : 0 };
         const shield = s.kind === 'shield' ? tag(`${s.tg && s.tg.t === 'owner' ? s.tg.r + '칸 내 주인' : '아군'} · 실드 (판타몬 방어력 ${(n.bv * 100).toFixed(1)}%) · ${s.shT || 2}턴`) + tag(s.cd ? `${i + 1}번째 · ${s.cd + 1}턴마다` : `${i + 1}번째 · 매 턴`, 'time') : '';
         const tags = s.kind === 'shield' ? `<span class="tag el" style="background:${EL.none.c}">${EL.none.ko}</span>${shield}` : skillTags({ ...s, eff: undefined, cd: s.cd || 0 }, n, i + 1);

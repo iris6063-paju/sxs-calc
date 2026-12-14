@@ -9,7 +9,7 @@
 //           healing), Effect Hit, PlayerSkill / ProSkillDmgReduceScale, physical mastery.
 //   SR_CID  sub-rank → rank family (the family whose row at the sub-rank's level cap equals RANK_BASE).
 //   LPID    level-curve id per value group and sub-rank (skills page `lpidOf`).
-//   CRV     the level curves used by Charms and Techniques, per curve id and key, over the levels that family reaches.
+//   CRV     the level curves used by Charms, Techniques and materialized Fantomons (js/petmat.js), per curve id and key, over the levels that family reaches.
 //   CHLM    per Charm and key: [value group, multipliers for ranks 1–34] (skills page `lmult` / `lgroup`).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -80,6 +80,12 @@ for (const m of html.matchAll(/<article class="skill" id="skill-(\d+)"([^>]*)>/g
 // the Techniques' fixed DMG / heal / shield parts follow SkillFixedAttack1 of their group (gamedata FLAT / FLAT2)
 const FLATG = [...new Set([...Object.keys(JSON.parse(/export const FLAT = (\{.*?\});/.exec(gd1)[1])), ...Object.keys(JSON.parse(/export const FLAT2 = (\{.*?\});/.exec(gd2)[1]))])];
 for (const g of FLATG) want(g, 'SkillFixedAttack1');
+// a materialized Fantomon's fixed stats follow its group's MaxHp / Attack / Defence / Speed curves (js/petmat.js)
+const pm = path.join(path.dirname(OUT), 'petmat.js');
+if (fs.existsSync(pm)) {
+  const src = fs.readFileSync(pm, 'utf8'), keys = JSON.parse(/PET_MAT_KEYS = (\[.*?\]);/.exec(src)[1]), pets = JSON.parse(/PET_MAT = (\{.*\});/.exec(src)[1]);
+  for (const p of Object.values(pets)) for (const k of keys) want(p.g, k);
+}
 const LPID = {}, CRV = {};
 for (const [g, keys] of Object.entries(need)) {
   const lp = sd.lpidOf[g]; if (!lp) { log('no curve ids for group', g); continue; }

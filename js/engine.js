@@ -4,6 +4,7 @@ import { LV, FLAT, RANK_Q, RANK_R, SKILLS, MOBS, CURVES, MAPS, MAXLV, CLASSES } 
 
 import { KO_SKILL, KO_CLASS, KO_DESC, FLAT2, CHARMS, PETS, MOBS2, CURVES2, RPG, ENC, MOB_PV, RANK_BASE, SUMMONS, SUMCURVE, TRIG, DOTSK, PVPR, PVP_GOV } from './gamedata2.js';
 import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
+import { PET_MAT } from './petmat.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -369,6 +370,18 @@ function buildClone(h, k) {
   copySdr(u, h);
   return u;
 }
+/** a materialized Fantomon (PetEntity, game data): the owner's stats-screen HP / ATK / DEF / SPD × the inherited share,
+ *  plus the fixed part (m × its value group's level curve at the owner's sub-rank and level; the Fantomon's own level
+ *  is not entered, so it is taken as the owner's). Every other stat is inherited in full. */
+const MAT_F = ['hpMax', 'atk', 'def', 'spd'], MAT_K = ['MaxHp', 'Attack', 'Defence', 'Speed'];
+function matStats(h, pm) {
+  const base = [h.hpMax, h.atk, h.def, h.spd], o = { affEl: { ...h.affEl }, aegisEl: { ...h.aegisEl } };
+  MAT_F.forEach((f, i) => { o[f] = Math.max(f === 'def' ? 0 : 1, Math.round((base[i] || 0) * pm.add[i] + (curveAt(pm.g, MAT_K[i], h.sub, h.level) || 0) * pm.m[i])); });
+  for (const f of PCT) o[f] = h[f];
+  for (const f of RAW) o[f] = h[f];
+  for (const f of ['critPowV', 'blockValV', 'healBoost']) o[f] = h[f] || 0;
+  return o;
+}
 /** Fantomon: a dormant companion unit (support skill, and materialization for adults) */
 function buildPet(d, owner) {
   const p = PET.get(d.id); if (!p) return null;
@@ -384,6 +397,8 @@ function buildPet(d, owner) {
   for (const [k, a] of Object.entries(sp.v || {})) v[k] = a[q] / 100;
   u.sup = { k: sp.k, el: sp.el, ar: sp.ar || 0, lim: sp.lim || 0, eff: adult && sp.effAdult ? sp.effAdult : sp.eff, dispelBuff: sp.dispelBuff, healOwner: sp.healOwner, big: sp.big || 0, cleanse: sp.cleanse || 0, defStk: sp.defStk || 0, name: sp.ko || sp.en, coef: sp.c ? sp.c[q] / 100 : 0, flat: (sp.fm || 0) * R * A, healPct: sp.hv ? sp.hv[q] / 100 : 0, healFlat: (sp.hfm || 0) * R * A * CURE_BASE, v };
   u.mat = adult ? p.mat : null;
+  // the entered Fantomon stats drive the support skill; the materialized form takes its own from the owner (spawnPet)
+  if (adult && PET_MAT && PET_MAT[p.id]) { u.matSt = matStats(owner, PET_MAT[p.id]); u.folSt = {}; for (const k of Object.keys(u.matSt)) u.folSt[k] = u[k]; }
   // adult-form passives
   if (adult) for (const pv of p.pv || []) {
     const val = (key) => (pv.v && pv.v[key] ? pv.v[key][q] / 100 : 0);
@@ -1559,8 +1574,11 @@ export function simulate(P, seed, log) {
     let cell = free(o.x, o.y + dy) ? [o.x, o.y + dy] : null;
     if (!cell) for (const [dx, dyy, d] of diaOf(o)) { if (!d) continue; if (d > 4) break; if (free(o.x + dx, o.y + dyy)) { cell = [o.x + dx, o.y + dyy]; break; } }
     if (!cell) return;
-    p.out = false; p.alive = true; p.hp = p.hpMax; p.x = cell[0]; p.y = cell[1]; occ[p.y * W + p.x] = p.id; p.next = B.now + interval(p) * 0.5;
+    if (p.matSt) Object.assign(p, p.matSt);
+    p.out = false; p.alive = true; p.hp = p.hpMax; p.x = cell[0]; p.y = cell[1]; occ[p.y * W + p.x] = p.id;
     o.energy = 0; p.spawnT = p.turnNo; p.st = []; recalc(p);
+    // not a SummonImmediateRound summon (game data immediate: false): its first turn comes one interval later
+    p.next = B.now + interval(p);
     // "cooldown resets upon materialization" / once-per-materialization skills start ready again
     p.cds = p.skills.map((k) => (k.s.zi ? 0 : k.init));
     if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y });
@@ -1987,6 +2005,8 @@ export function simulate(P, seed, log) {
       for (const f of U) if (f.alive && f.team !== p.team && dU(f, p.x, p.y) <= ph.r) { hit(p, f, ph.coef, 0, ph.el, { noProc: 1, noReact: 1 }); for (const e of ph.eff) if (f.alive) tryStatus(p, f, e); if (B.over) break; }
     }
     p.out = true;
+    // back to the entered stats for the support skill
+    if (p.folSt) { Object.assign(p, p.folSt); recalc(p); }
   }
   function cleanse(t, n) { for (let i = 0; i < n; i++) { const di = t.st.map((x, j) => (!x.buff && x.k !== 'shield' ? j : -1)).filter((j) => j >= 0); if (!di.length) break; removeStatus(t, di[Math.floor(rnd() * di.length)]); } recalc(t); }
   function castSupport(u, k) {
