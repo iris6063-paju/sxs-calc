@@ -336,7 +336,7 @@ function charmTags(c, rank, h) {
   }
   return t.join('');
 }
-const SUP_KO = { proc: '대미지 전투 스킬 사용 시 추가 공격', shieldLoss: '생명 15% 잃을 때마다 실드(최대 5회)', shield3: '턴마다 방어력 증가 중첩 · 3중첩에 실드', healLow: '턴 시작 시 생명 80% 미만이면 치유', endTurn: '턴 종료 시 가장 가까운 적 공격', atkSpd: '공격력·속도 증가', inkBurst: '전투 시작 전 쿨다운 1턴 감소 · 대미지 보너스', cloud: '시작 3턴 받는 대미지 감소 · 막기율 증가', allyHeal: '아군 대상 전투 스킬 사용 시 아군 1명 치유', ga: '3턴 뒤 잃은 생명 50% 회복 · 봉인 해제(치명타율·명중)', nap: '7턴 뒤 파바(공격력·방어력 증가)', purity: '순수(받는 대미지 감소)', none: '⚠ 지원 스킬 시뮬 미반영' };
+const SUP_KO = { proc: '대미지 전투 스킬 사용 시 추가 공격', shieldLoss: '생명 15% 잃을 때마다 실드(최대 5회)', shield3: '턴마다 방어력 증가 중첩 · 3중첩에 실드', healLow: '턴 시작 시 생명 80% 미만이면 치유', endTurn: '턴 종료 시 가장 가까운 적 공격', atkSpd: '공격력·속도 증가', inkBurst: '전투 시작 전 쿨다운 1턴 감소 · 대미지 보너스', cloud: '시작 3턴 받는 대미지 감소 · 막기율 증가', allyHeal: '아군 대상 전투 스킬 사용 시 아군 1명 치유', ga: '수호천사 3턴(치명상 1회는 생명 1로 버팀) → 잃은 생명 50% 회복 · 봉인 해제(치명타율·명중 + 레벨 고정 수치)', nap: '7턴 뒤 파바(공격력·방어력 증가)', purity: '순수(받는 대미지 감소)', none: '⚠ 지원 스킬 시뮬 미반영' };
 /* Fantomon effect tags: value, stacks, chance, duration */
 const PET_EFF_KO = { ...EFF_KO, weak: '공격력 감소', delay: '행동 지연', vuln: '취약', dot: '지속 대미지' };
 const petEffTag = (e) => tag(`${e.k === 'dot' && e.el === 'fire' ? '작열' : PET_EFF_KO[e.k] || e.k}${e.v && e.k !== 'vuln' ? ' ' + Math.round(e.v * 100) + '%' : ''}${e.max ? ` (최대 ${e.max}중첩)` : ''} · ${Math.round((e.p == null ? 1 : e.p) * 100)}%${e.t ? ' · ' + e.t + '턴' : ''}`);

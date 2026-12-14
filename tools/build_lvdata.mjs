@@ -85,6 +85,8 @@ const pm = path.join(path.dirname(OUT), 'petmat.js');
 if (fs.existsSync(pm)) {
   const src = fs.readFileSync(pm, 'utf8'), keys = JSON.parse(/PET_MAT_KEYS = (\[.*?\]);/.exec(src)[1]), pets = JSON.parse(/PET_MAT = (\{.*\});/.exec(src)[1]);
   for (const p of Object.values(pets)) for (const k of keys) want(p.g, k);
+  const sf = /PET_SUPF = (\{.*\});/.exec(src);
+  if (sf) for (const o of Object.values(JSON.parse(sf[1]))) for (const [k, v] of Object.entries(o)) want(v.g, k);
 }
 const LPID = {}, CRV = {};
 for (const [g, keys] of Object.entries(need)) {

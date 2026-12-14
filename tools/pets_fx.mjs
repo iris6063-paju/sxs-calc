@@ -6,7 +6,7 @@
 //   eff[].max   stacking debuff (stacks add up to max)      big        +x DMG to large targets
 //   effAdult    the adult form's own copy of the effect      cleanse    chance to dispel 1 debuff (healLow)
 //   k:'allyHeal' heal 1 target when the owner casts a technique on allies
-//   k:'ga'      Guardian Angel → heal 50% lost HP after 3 turns + Power Unsealed (crit/accuracy) for the battle
+//   k:'ga'      Guardian Angel 3 turns (one lethal hit leaves 1 HP) → heal 50% lost HP + Power Unsealed (crit/accuracy) for the battle
 //   k:'nap'     Sleep stacks → Pava at 7 (estimate: ATK/DEF up)   k:'purity'  Purity = DMG taken down (estimate)
 //   defStk      Armor Protection: DEF Up stacks before the shield
 // sk   — materialized skills by English name: model fields are merged over the parsed skill
@@ -92,7 +92,7 @@ export const PFX = {
   },
   Aegiswing: {
     sup: T('빛의 성역', '전투 시작 시 캐릭터에게 3턴 동안 수호천사를 부여합니다. 수호천사가 끝나면 잃은 생명력의 50%를 회복하고, 전투 내내 봉인 해제(치명타율·명중 증가)를 얻습니다.',
-      { k: 'ga', no: ['수호천사 지속 중 효과'] }),
+      { k: 'ga' }),
     sk: {
       'Radiant Halo': T('광휘의 고리', '3칸 내 위치를 골라 주변 1칸 정사각형 범위의 모든 적에게 빛 원소 대미지를 1회 주고, 50% 기본 확률로 2턴 동안 도발합니다.'),
       'Divine Retribution': T('신성한 응징', '3칸 내 위치를 골라 주변 1칸 정사각형 범위의 모든 적에게 빛 원소 대미지를 1회 주고, 50% 기본 확률로 2턴 동안 응징을 부여합니다.', { no: ['응징'] }),

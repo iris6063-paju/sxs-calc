@@ -4,7 +4,7 @@ import { LV, FLAT, RANK_Q, RANK_R, SKILLS, MOBS, CURVES, MAPS, MAXLV, CLASSES } 
 
 import { KO_SKILL, KO_CLASS, KO_DESC, FLAT2, CHARMS, PETS, MOBS2, CURVES2, RPG, ENC, MOB_PV, RANK_BASE, SUMMONS, SUMCURVE, TRIG, DOTSK, PVPR, PVP_GOV } from './gamedata2.js';
 import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
-import { PET_MAT } from './petmat.js';
+import { PET_MAT, PET_SUPF } from './petmat.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -397,6 +397,13 @@ function buildPet(d, owner) {
   for (const [k, a] of Object.entries(sp.v || {})) v[k] = a[q] / 100;
   u.sup = { k: sp.k, el: sp.el, ar: sp.ar || 0, lim: sp.lim || 0, eff: adult && sp.effAdult ? sp.effAdult : sp.eff, dispelBuff: sp.dispelBuff, healOwner: sp.healOwner, big: sp.big || 0, cleanse: sp.cleanse || 0, defStk: sp.defStk || 0, name: sp.ko || sp.en, coef: sp.c ? sp.c[q] / 100 : 0, flat: (sp.fm || 0) * R * A, healPct: sp.hv ? sp.hv[q] / 100 : 0, healFlat: (sp.hfm || 0) * R * A * CURE_BASE, v };
   u.mat = adult ? p.mat : null;
+  // Radiant Sanctuary's Power Unsealed (status 24413): Crit Rate / Accuracy % + the level-scaled value (game data props
+  // CritRatePercentValue / BlockAvoidPercentValue: m × the group-11 curve), read against the owner's rank base
+  if (sp.k === 'ga') {
+    const sf = (PET_SUPF && PET_SUPF[p.id]) || {}, vb = statBases(owner.level, owner.sr).val || 1;
+    const fx = (k) => (sf[k] ? ((curveAt(sf[k].g, k, owner.sub, owner.level) || 0) * sf[k].m[r - 1]) / vb : 0);
+    u.sup.unseal = { crit: (v.CritRatePercent || 0) + fx('CritRatePercentValue'), acc: (v.BlockAvoidPercent || 0) + fx('BlockAvoidPercentValue') };
+  }
   // the entered Fantomon stats drive the support skill; the materialized form takes its own from the owner (spawnPet)
   if (adult && PET_MAT && PET_MAT[p.id]) { u.matSt = matStats(owner, PET_MAT[p.id]); u.folSt = {}; for (const k of Object.keys(u.matSt)) u.folSt[k] = u[k]; }
   // adult-form passives
@@ -838,10 +845,13 @@ export function simulate(P, seed, log) {
       hpDmg = Math.floor(left / mul);
     }
     hpDmg = Math.min(hpDmg, t.hp);
-    let saved = false, shadow = false;
+    let saved = false, shadow = false, ga = false;
     if (hpDmg >= t.hp && t.ch && t.ch.undying && !t.undyingUsed) { t.undyingUsed = true; saved = true; hpDmg = t.hp - 1; }
     // Shadow Vengeance: the first lethal DMG leaves 1 HP and Shadow Form until the end of its next turn
     else if (hpDmg >= t.hp && t.ch && t.ch.shadowVeng && !t.svUsed) { t.svUsed = true; shadow = true; hpDmg = t.hp - 1; }
+    // Guardian Angel (핌핌 Radiant Sanctuary, status 25125 deathSave hook, limit 1): once while it lasts, lethal DMG
+    // leaves 1 HP and grants Power Unsealed
+    else if (hpDmg >= t.hp && !t.gaSaved && has(t, 'ga')) { t.gaSaved = true; ga = true; hpDmg = t.hp - 1; }
     t.hp -= hpDmg; a.dmg += hpDmg; t.taken += hpDmg;
     if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d, k: o.kind || 0, hp: t.hp, sh: t.shield, el: o.el });
     // lifesteal: the PvP rate is in o.ls, the governor already in the DMG; Screaming Blade's fixed part (o.lsF, per hit)
@@ -849,6 +859,7 @@ export function simulate(P, seed, log) {
     // Decoy Clone: the HP it loses, the linked unit loses too (True DMG; shields still take it)
     if (t.clone && hpDmg > 0 && U[t.link] && U[t.link].alive) applyDamage(a, U[t.link], Math.max(1, Math.floor(hpDmg * (t.linkV || 1))), { el: o.el, kind: 4 });
     if (t.hp <= 0) { kill(t, a); return hpDmg; }
+    if (ga) { pvLabel(t, '수호천사'); unseal(t, U[t.petI].sup); }
     // Shadow Form: DMG dealt up, and "combat skill cooldowns reduced by 2 turns"
     if (shadow) { t.shadowF = 1; pvLabel(t, '섀도우 형태'); addStatus(t, { k: 'dmgUp', v: t.ch.shadowVeng, f: t.ch.shadowVengF || 0, exp: t.turnNo + 1, buff: true, nd: 1, shadow: 1 }); if (t.cds) for (let i = 0; i < t.cds.length; i++) t.cds[i] = Math.max(0, t.cds[i] - 2); }
     if (hadShield && t.shield <= 0 && t.ch && t.ch.ripple && !B.over) chRipple(t);
@@ -1998,6 +2009,13 @@ export function simulate(P, seed, log) {
     hit(a, t, a.ch.windEcho.coef, a.ch.windEcho.flat, 'wind', { noProc: 1, noReact: 1 });
     if (t.alive) tryStatus(a, t, { k: 'delay', v: 0.2, p: 0.5 });
   }
+  /** Power Unsealed (status 24413) for the rest of the battle; one instance whether Guardian Angel saved or ran out */
+  function unseal(u, sp) {
+    if (u.unsealed || !sp.unseal) return;
+    u.unsealed = true;
+    if (sp.unseal.crit) addStatus(u, { k: 'critUp', v: sp.unseal.crit, exp: 1e9, buff: true, nd: 1 });
+    if (sp.unseal.acc) addStatus(u, { k: 'accUp', v: sp.unseal.acc, exp: 1e9, buff: true, nd: 1 });
+  }
   /** a materialized Fantomon fell or faded: Evanescent Phantom bursts, then Fantasmia starts refilling */
   function petGone(p) {
     if (p.phantom && !B.over) {
@@ -2282,8 +2300,7 @@ export function simulate(P, seed, log) {
           // Radiant Sanctuary: Guardian Angel ends → restore 50% of lost HP, Power Unsealed for the battle
           pvLabel(u, `${p.name} · 봉인 해제`);
           heal(p, u, (u.hpMax - u.hp) * 0.5);
-          if (sp.v.CritRatePercent) addStatus(u, { k: 'critUp', v: sp.v.CritRatePercent, exp: 1e9, buff: true, nd: 1 });
-          if (sp.v.BlockAvoidPercent) addStatus(u, { k: 'accUp', v: sp.v.BlockAvoidPercent, exp: 1e9, buff: true, nd: 1 });
+          unseal(u, sp);
         }
       }
       // Evanescent Phantom: the materialized Fantomon fades after its 3rd turn
@@ -2352,7 +2369,7 @@ export function simulate(P, seed, log) {
       if (sp.k === 'inkBurst') { for (let i = 0; i < u.cds.length; i++) if (u.cds[i] > 0) u.cds[i]--; if (v.StatusDmgAddPer) addStatus(u, { ...perm, k: 'dmgUp', v: v.StatusDmgAddPer }); }
       else if (sp.k === 'cloud') { if (v.StatusDmgReducePer) addStatus(u, { k: 'dmgRed', v: v.StatusDmgReducePer, exp: 3, buff: true }); if (v.BlockPercent) addStatus(u, { ...perm, k: 'blockUp', v: v.BlockPercent }); }
       else if (sp.k === 'atkSpd') { if (v.AttackScale) addStatus(u, { ...perm, k: 'atkUp', v: u.atk * v.AttackScale }); if (v.SpeedScale) addStatus(u, { ...perm, k: 'spdUp', v: u.spd * v.SpeedScale }); }
-      else if (sp.k === 'ga') addStatus(u, { k: 'ga', exp: 3, buff: true, nd: 1 });
+      else if (sp.k === 'ga') { pvLabel(u, `${p.name} · 빛의 성역 (수호천사 3턴)`); addStatus(u, { k: 'ga', exp: 3, buff: true, nd: 1 }); }
       else if (sp.k === 'purity' && v.StatusDmgReducePer) addStatus(u, { ...perm, k: 'purity', v: v.StatusDmgReducePer });
     }
     u.above50 = u.hp / u.hpMax >= 0.5;
