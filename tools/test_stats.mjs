@@ -41,9 +41,10 @@ const hits = (h, seed = 3) => { const P = prepare({ mode: 'pve', roundCap: 4, te
   ok(Math.abs(fx - 5230) < 1, `마력격류 r15 at 숙련 III Lv116: + ${fx.toFixed(1)} (game 5,230)`);
   const u = prepare({ mode: 'pve', roundCap: 2, teams: [[hero({ level: 116, rank: 'Silver3', critRate: 14.3, critRateV: 5690, charms: [{ id: 10554, rank: 15 }] })], [foe]] }).units[0];
   ok(Math.abs(u.critRate - 0.69) < 0.005, `숙련 III Lv116: 14.3% + 5,690 + 마력격류 20% = ${(u.critRate * 100).toFixed(1)}% (game 69%)`);
-  // monsters keep the level table without its rank-group steps (mobBaseAt): it meets the game's 신수 시련 damage
-  const boss = Math.round(mobBaseAt('Silver3', 130, 0));
-  ok(boss === 24323 && Math.round(mobBaseAt('Silver3', 130, 1)) === 8935 && rankBaseAt('Silver3', 130, 0) === 50416, `숙련 III boss at Lv130 (신수 시련): mastery base ${boss}, affinity base ${Math.round(mobBaseAt('Silver3', 130, 1))} (family table 50,416)`);
+  // monsters: the game's per-level rows for their rank group (js/mobbase.js, boss stat rows), not the family table
+  ok(mobBaseAt('Silver3', 130, 0) === 33915 && mobBaseAt('Silver3', 130, 1) === 6648 && rankBaseAt('Silver3', 130, 0) === 50416, `숙련 III boss at Lv130 (신수 시련): mastery base ${mobBaseAt('Silver3', 130, 0)}, affinity base ${mobBaseAt('Silver3', 130, 1)} (family table 50,416)`);
+  ok(mobBaseAt('Gold1', 154, 0) === 216349 && mobBaseAt('Gold1', 154, 1) === 9595 && mobBaseAt('Gold3', 154, 1) === 9595, `챔피언 guild boss at Lv154 (길드 토벌 65층): ${mobBaseAt('Gold1', 154, 0)} / ${mobBaseAt('Gold1', 154, 1)} (one row for the rank group)`);
+  ok(mobBaseAt('Gold1', 700, 0) === mobBaseAt('Gold1', 270, 0) && mobBaseAt('Norank', 10, 1) === 1952, 'past the last row the group keeps its top row; No Rank Lv10 affinity base 1,952');
 }
 // Season Levels (Season 2: 챔피언 III runs Lv131–280): the family tables are read past the LV tables' Lv250, and the
 // Champion family stops growing at Lv220 (purrwikimania Flat stats to percent)

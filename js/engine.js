@@ -5,6 +5,7 @@ import { LV, FLAT, RANK_Q, RANK_R, SKILLS, MOBS, CURVES, MAPS, MAXLV, CLASSES } 
 import { KO_SKILL, KO_CLASS, KO_DESC, FLAT2, CHARMS, PETS, MOBS2, CURVES2, RPG, ENC, MOB_PV, RANK_BASE, SUMMONS, SUMCURVE, TRIG, DOTSK, PVPR, PVP_GOV } from './gamedata2.js';
 import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
 import { PET_MAT, PET_SUPF } from './petmat.js';
+import { MOB_BASE } from './mobbase.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -122,13 +123,17 @@ export function rankBaseAt(sr, level, i) {
   if (col == null) return r[i];
   return typeof col === 'number' ? col : col[Math.min(L - f.s, col.length - 1)];
 }
-/* a monster's mastery / affinity base past its sub-rank's level cap. Monster curves carry no bases, and the family
-   table read at the monster's level (숙련 III boss at Lv130: mastery 50,416) gives 파주시 about 107M in 신수 시련 against
-   about 170M in the game, while the rank's own row (10,987) gives about 300M. The level table without the steps it takes
-   where a higher rank group begins (Lv101 ×4.81 mastery, ×0.97 affinity, Lv131, …: 24,323 / 8,935 at Lv130) gives about
-   165M, so monsters keep it until more readings pin the rule down. */
+/* a monster's mastery / affinity base (the numbers an attacker's Mastery and Affinity are divided by): the game's
+   per-level rows for its rank group (js/mobbase.js, from the boss stat rows: Gold Lv154 216,349 / 9,595, Silver Lv130
+   35,125 / 6,976), the group's first / last row outside them (the game reads its table's top row past the end). Before
+   2026-12-22 this was an estimate from the level table (Gold Lv154 194,915 / 11,249), about 5% low on a Lv107 hero's
+   fire hits there. The old estimate stays as the fallback for a group without rows. */
 const GSTEPS = SUBRANKS.filter((k, i) => i + 1 < SUBRANKS.length && rankGroup(k) !== rankGroup(SUBRANKS[i + 1])).map((k) => RANK_BASE[k][4] + 1);
+const MB_G = { Norank: 0, Blackiron: 0, Bronze: 0, Silver: 1, Gold: 2, Saint: 3, Legend: 4, Angel: 5 };
+const mbGroup = (sr) => { const g = rankGroup(sr); return g in MB_G ? MB_G[g] : /^(Godtouched|Demigod)/.test(g) ? 6 : null; };
 export function mobBaseAt(sr, level, i) {
+  const t = MOB_BASE && MOB_BASE[mbGroup(sr)];
+  if (t && i <= 1) { const L = clamp(Math.floor(level), t.lo, t.lo + t.mas.length - 1); return (i ? t.add : t.mas)[L - t.lo]; }
   const r = RANK_BASE[sr], L = lvi(level);
   if (L <= r[4]) return r[i];
   const T = LV[BKEY[i]]; let v = T[L];
@@ -453,8 +458,8 @@ function buildMob(key, level, opts, sr, fix, uws) {
     u.mastery = e.mast || 0; u.phyMastery = e.pmast || 0; u.res = e.eres || 0; u.phyRes = e.pres || 0;
     u.affEl = { ...e.aff, phy: mean(e.aff) }; u.aegisEl = { ...e.aeg, phy: mean(e.aeg) };
   }
-  // the elemental formula divides by the side's own rank bases: the monster's sub-rank when it has one, grown with
-  // the level past the sub-rank's cap (mobBaseAt: a 신수 시련 boss of 숙련 III at Lv130 takes 24,323, not 10,987)
+  // the elemental formula divides by the side's own bases: a monster's come from its rank group's per-level rows
+  // (mobBaseAt: a 신수 시련 boss of 숙련 III at Lv130 takes 35,125 / 6,976, a Lv154 챔피언 I guild boss 216,349 / 9,595)
   const sub = mob.map ? MAP.get(mob.map).sr : sr || mob.sr;
   if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = mobBaseAt(sub, level, 0); u.bAff = mobBaseAt(sub, level, 1); }
   u.rk = rankGroup(sub); u.demon = !!mob.map; // Fantasia Ascent: the second rank table
