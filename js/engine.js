@@ -44,6 +44,10 @@ const PRE_AI = new Set([10049, 10060, 10066, 10086]); // 싸움 걸기, 허공�
 const EL_KO = { phy: '물리', wind: '바람', water: '물', fire: '불', light: '빛', dark: '어둠', chaos: '혼돈' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lvi = (l) => clamp(Math.floor(l), 1, MAXLV);
+/* a level past the LV / FLAT tables (Season Levels: 챔피언 III runs to Lv280, the last season to Lv410), for the
+   per-family tables that carry their own end */
+export const HERO_MAXLV = 410;
+const lvx = (l) => clamp(Math.floor(l), 1, HERO_MAXLV);
 
 export function rngFrom(seed) {
   let a = (seed >>> 0) || 1;
@@ -112,7 +116,7 @@ export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
 const BKEY = ['mas', 'aff', 'crit', 'eres'];
 const RB_COL = ['BaseElementMaster', 'BaseElementAdd', 'BaseCritRatePercentValue', 'BaseEffectRate', null, 'PlayerSkillDmgReduceScale', 'ProSkillDmgReduceScale', 'BaseKongFuMaster'];
 export function rankBaseAt(sr, level, i) {
-  const r = RANK_BASE[sr], f = RBL && RBL[SR_CID[sr]], L = lvi(level);
+  const r = RANK_BASE[sr], f = RBL && RBL[SR_CID[sr]], L = lvx(level);
   if (!f || L < f.s) return i === 7 ? r[0] : r[i];
   const col = f[RB_COL[i]] != null ? f[RB_COL[i]] : i === 7 ? f.BaseElementMaster : null;
   if (col == null) return r[i];
@@ -136,7 +140,7 @@ const SUB_I = new Map(SUBRANKS.map((k, i) => [k, i]));
 function curveAt(g, key, sub, level) {
   const ids = LPID && LPID[g], id = ids && ids[SUB_I.get(sub)], e = id && CRV[id], m = e && e.k[key];
   if (!m) return null;
-  const sh = e.sh[m[0]], L = lvi(level);
+  const sh = e.sh[m[0]], L = lvx(level); // the curve's own end caps it (Champion's stop at Lv220), not MAXLV
   return L < e.s ? null : sh[Math.min(L - e.s, sh.length - 1)] * m[1];
 }
 /** a Charm's level-scaled value (the "+ 5,230" after "Crit Rate +20%"): rank multiplier × its group's curve */
@@ -371,29 +375,32 @@ function buildClone(h, k) {
   return u;
 }
 /** a materialized Fantomon (PetEntity, game data): the owner's stats-screen HP / ATK / DEF / SPD × the inherited share,
- *  plus the fixed part (m × its value group's level curve at the owner's sub-rank and level; the Fantomon's own level
- *  is not entered, so it is taken as the owner's). Every other stat is inherited in full. */
+ *  plus the fixed part (m × its value group's level curve at the owner's sub-rank and the Fantomon's level lv; that
+ *  level is not entered, so it is the owner's, capped in PvP). Every other stat is inherited in full. */
 const MAT_F = ['hpMax', 'atk', 'def', 'spd'], MAT_K = ['MaxHp', 'Attack', 'Defence', 'Speed'];
-function matStats(h, pm) {
+function matStats(h, pm, lv) {
   const base = [h.hpMax, h.atk, h.def, h.spd], o = { affEl: { ...h.affEl }, aegisEl: { ...h.aegisEl } };
-  MAT_F.forEach((f, i) => { o[f] = Math.max(f === 'def' ? 0 : 1, Math.round((base[i] || 0) * pm.add[i] + (curveAt(pm.g, MAT_K[i], h.sub, h.level) || 0) * pm.m[i])); });
+  MAT_F.forEach((f, i) => { o[f] = Math.max(f === 'def' ? 0 : 1, Math.round((base[i] || 0) * pm.add[i] + (curveAt(pm.g, MAT_K[i], h.sub, lv || h.level) || 0) * pm.m[i])); });
   for (const f of PCT) o[f] = h[f];
   for (const f of RAW) o[f] = h[f];
   for (const f of ['critPowV', 'blockValV', 'healBoost']) o[f] = h[f] || 0;
   return o;
 }
+/** the level a Fantomon fights at: its owner's (not entered), and in PvP at most its owner's rank cap (the game's
+ *  rank petLevel: 챔피언 III 130, so a Lv150 챔피언 III's Fantomon fights at 130 in PvP; purrwikimania team sim) */
+export const petLevel = (owner, pvp) => { const cap = pvp && owner.sub && RANK_BASE && RANK_BASE[owner.sub] ? RANK_BASE[owner.sub][4] : 0; return cap && owner.level > cap ? cap : owner.level; };
 /** Fantomon: a dormant companion unit (support skill, and materialization for adults) */
-function buildPet(d, owner) {
+function buildPet(d, owner, pvp) {
   const p = PET.get(d.id); if (!p) return null;
-  const r = clamp(d.rank || 1, 1, 34), q = RANK_Q[r - 1], R = RANK_R[r - 1];
-  const u = { kind: 'pet', name: p.ko, petId: p.id, level: owner.level, move: 4, pet: true, affEl: {}, healUp: 0, lsAll: 0, ch: null, rk: owner.rk, sr: owner.sr, bMas: owner.bMas, bAff: owner.bAff };
+  const r = clamp(d.rank || 1, 1, 34), q = RANK_Q[r - 1], R = RANK_R[r - 1], plv = petLevel(owner, pvp);
+  const u = { kind: 'pet', name: p.ko, petId: p.id, level: plv, move: 4, pet: true, affEl: {}, healUp: 0, lsAll: 0, ch: null, rk: owner.rk, sr: owner.sr, bMas: owner.bMas, bAff: owner.bAff };
   u.atk = Math.max(1, +d.atk || 1); u.def = Math.max(0, +d.def || 0); u.hpMax = Math.max(1, +d.hp || 1); u.spd = Math.max(1, +d.spd || 1); copySdr(u, owner);
   for (const k of PCT) u[k] = HERO_DEFAULTS[k] / 100;
   for (const k of RAW) u[k] = 0;
   const adult = !!(d.adult && p.mat);
   // materialized skills: damage / heal / shield (bv × Fantomon DEF) / buff (bv)
   u.skills = adult ? p.skills.map((s) => ({ s: { ...s, ko: s.ko || s.en }, n: s.kind === 'heal' ? { healPct: s.hv[q] / 100, healFlat: 0 } : s.kind === 'dmg' ? { coef: s.c[q] / 100 / Math.max(1, s.hits || 1), flat: 0 } : { bv: s.bv ? s.bv[q] / 100 : 0 }, cd: s.cd || 0, init: s.zi ? 0 : s.cd && s.cd < 90 ? s.cd + 1 : 0 })) : [];
-  const sp = p.sup, A = flatBase(sp.g, owner.level), v = {};
+  const sp = p.sup, A = flatBase(sp.g, plv), v = {};
   for (const [k, a] of Object.entries(sp.v || {})) v[k] = a[q] / 100;
   u.sup = { k: sp.k, el: sp.el, ar: sp.ar || 0, lim: sp.lim || 0, eff: adult && sp.effAdult ? sp.effAdult : sp.eff, dispelBuff: sp.dispelBuff, healOwner: sp.healOwner, big: sp.big || 0, cleanse: sp.cleanse || 0, defStk: sp.defStk || 0, name: sp.ko || sp.en, coef: sp.c ? sp.c[q] / 100 : 0, flat: (sp.fm || 0) * R * A, healPct: sp.hv ? sp.hv[q] / 100 : 0, healFlat: (sp.hfm || 0) * R * A * CURE_BASE, v };
   u.mat = adult ? p.mat : null;
@@ -401,11 +408,11 @@ function buildPet(d, owner) {
   // CritRatePercentValue / BlockAvoidPercentValue: m × the group-11 curve), read against the owner's rank base
   if (sp.k === 'ga') {
     const sf = (PET_SUPF && PET_SUPF[p.id]) || {}, vb = statBases(owner.level, owner.sr).val || 1;
-    const fx = (k) => (sf[k] ? ((curveAt(sf[k].g, k, owner.sub, owner.level) || 0) * sf[k].m[r - 1]) / vb : 0);
+    const fx = (k) => (sf[k] ? ((curveAt(sf[k].g, k, owner.sub, plv) || 0) * sf[k].m[r - 1]) / vb : 0);
     u.sup.unseal = { crit: (v.CritRatePercent || 0) + fx('CritRatePercentValue'), acc: (v.BlockAvoidPercent || 0) + fx('BlockAvoidPercentValue') };
   }
   // the entered Fantomon stats drive the support skill; the materialized form takes its own from the owner (spawnPet)
-  if (adult && PET_MAT && PET_MAT[p.id]) { u.matSt = matStats(owner, PET_MAT[p.id]); u.folSt = {}; for (const k of Object.keys(u.matSt)) u.folSt[k] = u[k]; }
+  if (adult && PET_MAT && PET_MAT[p.id]) { u.matSt = matStats(owner, PET_MAT[p.id], plv); u.folSt = {}; for (const k of Object.keys(u.matSt)) u.folSt[k] = u[k]; }
   // adult-form passives
   if (adult) for (const pv of p.pv || []) {
     const val = (key) => (pv.v && pv.v[key] ? pv.v[key][q] / 100 : 0);
@@ -544,7 +551,7 @@ export function prepare(setup) {
   setup.teams.forEach((defs, ti) => {
     for (const d of defs) {
       if (d.kind === 'mob') { const n = clamp(+d.count || 1, 1, 20); for (let i = 0; i < n; i++) { const u = buildMob(d.key, +d.level || 1, opts, d.sr, d.fix, d.uws); u.ref = d.uid; u.nth = i; if (!i) u.cellReq = d.cell; teams[ti].push(u); } }
-      else { const h = buildHero(d, opts); h.cellReq = d.cell; teams[ti].push(h); if (d.pet && d.pet.id) { const p = buildPet(d.pet, h); if (p) { p.ref = d.uid + ':pet'; h.petU = p; } } }
+      else { const h = buildHero(d, opts); h.cellReq = d.cell; teams[ti].push(h); if (d.pet && d.pet.id) { const p = buildPet(d.pet, h, setup.mode === 'pvp'); if (p) { p.ref = d.uid + ':pet'; h.petU = p; } } }
     }
   });
   const units = [];
@@ -785,7 +792,10 @@ export function simulate(P, seed, log) {
     if (!t.alive || v <= 0) return 0;
     if (t.shadowF) return 0; // Shadow Form: cannot be healed
     if (r != null) v *= r; // PvP: the skill's / Charm's PvP rate and the governor
-    v = Math.floor(v * B.healScale * (1 + (a.healUp || 0) + (a.healBoost || 0))); // Healing Boost (stats screen) + healing-up effects
+    // Healing Boost (stats screen) + healing-up effects; past +500% softened toward +750% (purrwikimania "Healing across
+    // seasons": +600% → +542%, +1,000% → +625%; 5 + 2.5x / (x + 5) for the part x past 5 fits all three)
+    let hb = (a.healUp || 0) + (a.healBoost || 0); if (hb > 5) hb = 5 + (2.5 * (hb - 5)) / (hb - 5 + 5);
+    v = Math.floor(v * B.healScale * (1 + hb));
     // Potential Vitality: healing received +x per 15% HP lost (up to 5); Healing Shift: +x and the heal becomes a 2-turn shield
     if (t.ch && t.ch.becure) v = Math.floor(v * (1 + t.ch.becure * lost15(t)));
     if (t.ch && t.ch.healShift && !t.shiftBusy) { v = Math.floor(v * (1 + t.ch.healShift)); t.shiftBusy = 1; addStatus(t, { k: 'shield', v, exp: t.turnNo + 2, buff: true, src: a.id, shift: 1 }); t.shiftBusy = 0; a.healed += v; if (ev) ev.push({ e: 'shield', t: t.id, v, sh: t.shield }); return v; }
@@ -2037,8 +2047,10 @@ export function simulate(P, seed, log) {
     return ok;
   }
   function castSupport0(u, k) {
-    // "Summons cannot receive any stat boosts": buffs skip them (heals and shields still reach them)
-    const s = k.s, n = k.n, allies = s.buff ? alliesOf(u).filter((a) => !a.sum || a === u) : alliesOf(u);
+    // "Summons cannot receive any stat boosts": buffs skip them (heals and shields still reach them). Since build 172
+    // the seven class buffs marked pc (target FriendPlayerAndNpc) land only on allied characters, so materialized
+    // Fantomons and clones are skipped too (Void Blessing, Valor Surge, Gale Dance, Formation Breaker, Spirit Aegis, …)
+    const s = k.s, n = k.n, allies = s.buff ? alliesOf(u).filter((a) => a === u || (!a.sum && !(s.pc && (a.pet || a.clone)))) : alliesOf(u);
     const within = (r) => allies.filter((a) => dist(a.x, a.y, u.x, u.y) <= r);
     const lowest = (list) => list.reduce((b, a) => (a.hp / a.hpMax < b.hp / b.hpMax ? a : b), list[0]);
     let targets;
@@ -2074,7 +2086,7 @@ export function simulate(P, seed, log) {
         case 'blockUp': case 'critUp': case 'dmgUp': case 'dmgRed': addStatus(t, { ...base, k: b.st, v: n.bv }); break;
         case 'atkUp': addStatus(t, { ...base, k: 'atkUp', v: u.atk * n.bv + (n.bflat || 0) * STAT_BASE }); if (b.adv && t !== u && rnd() < b.adv) t.next -= 0.2 * interval(t); break;
         case 'spdUp': addStatus(t, { ...base, k: 'spdUp', v: u.spd * n.bv + (n.bflat || 0) * STAT_BASE, move: b.move || 0 }); break;
-        case 'hpUp': { const add = Math.floor(u.hpMax * n.bv + (n.bflat || 0) * STAT_BASE); const pct = t.hp / t.hpMax; addStatus(t, { ...base, k: 'hpUp', v: add }); t.hpMax += add; t.hp = Math.round(t.hpMax * pct); if (pct < 0.3) heal(u, t, t.hpMax * 0.05); break; }
+        case 'hpUp': { const add = Math.floor(u.hpMax * n.bv + (n.bflat || 0) * STAT_BASE); const pct = t.hp / t.hpMax; addStatus(t, { ...base, k: 'hpUp', v: add }); t.hpMax += add; t.hp = Math.round(t.hpMax * pct); if (pct < 0.3) heal(u, t, t.hpMax * 0.05, skR(s)); break; } // the 5% heal: childPvp ×0.5 in PvP
         case 'nextAcc': addStatus(t, { ...base, k: 'nextAcc', v: n.bv, dmg: b.dmg }); break;
         case 'nextDoom': addStatus(t, { ...base, k: 'nextDoom', v: n.bv }); break;
         case 'hot': addStatus(t, { ...base, k: 'hot', v: (u.hpMax * n.healPct + n.healFlat) * skR(s) }); break;
@@ -2111,7 +2123,7 @@ export function simulate(P, seed, log) {
    *  mode: 'heal' | 'shield' | 'buff', sid, ex (not the caster), body (measure from bodies, as monster skills do) } */
   function supMove(u, o, last) {
     if (!(u.pool > 0) || !o.r || has(u, 'immob')) return;
-    const allies = alliesOf(u).filter((a) => !a.boom && !(o.ex && a === u) && (o.mode !== 'buff' || !a.sum || a === u));
+    const allies = alliesOf(u).filter((a) => !a.boom && !(o.ex && a === u) && (o.mode !== 'buff' || a === u || (!a.sum && !(o.pc && (a.pet || a.clone)))));
     if (o.t === 'owner') { const ow = U[u.owner]; if (!ow || !ow.alive) return; allies.length = 0; allies.push(ow); }
     const need = (a) => (o.mode === 'heal' ? a.hp < a.hpMax : true);
     if (!allies.some(need)) return;
@@ -2142,7 +2154,7 @@ export function simulate(P, seed, log) {
     if (s.kind === 'heal') return s.tg && s.tg.t !== 'self' ? { t: s.tg.t === 'allies' ? 'allies' : s.tg.t === 'owner' ? 'owner' : 'allyLow', r: s.tg.r, mode: 'heal' } : null;
     if (s.kind === 'shield') return s.tg && s.tg.t !== 'self' ? { t: s.tg.t === 'allies' ? 'allies' : 'allyLow', r: s.tg.r, mode: 'shield' } : null;
     const b = s.buff; if (!b || b.to === 'self') return null;
-    return { t: b.to === 'allies' ? 'allies' : b.to === 'owner' ? 'owner' : 'allyLow', r: b.r, mode: 'buff', sid: s.id };
+    return { t: b.to === 'allies' ? 'allies' : b.to === 'owner' ? 'owner' : 'allyLow', r: b.r, mode: 'buff', sid: s.id, pc: s.pc };
   }
   function tryCast(u, i, pre, keep) {
     const k = u.skills[i], s = k.s;

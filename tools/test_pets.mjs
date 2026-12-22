@@ -92,6 +92,26 @@ for (const [en, kind] of [['Armopi', 'shield'], ['Luminarch Steed', 'buff']]) {
   const turns = ev.filter((e) => e.e === 'turn' && e.u === p.id).length, casts = ev.filter((e) => e.e === 'cast' && e.u === p.id && /광휘의 고리|신성한 응징/.test(e.n)).length;
   ok(ev.some((e) => e.e === 'spawn' && e.u === p.id) && turns >= 4 && casts >= 4, `핌핌 materializes, takes turns and casts its skills (${turns} turns, ${casts} casts in 4 fights)`);
 }
+// 6c) build 172: the seven class buffs (pc, SkillAiCfg target FriendPlayerAndNpc) land only on allied characters.
+//     Formation Breaker's ATK up reached the materialized 핌핌 24 times in these 6 fights before; now never.
+{
+  const dmgSk = SKILLS.filter((s) => s.cls === 'Huimiezhe' && s.kind === 'dmg').slice(0, 3).map((s) => ({ id: s.id, rank: 10 }));
+  const owner = { ...hero(null), cls: 'Huimiezhe', level: 114, rank: 'Silver3', atk: 185000, def: 289000, hp: 943000, spd: 184000, skills: [{ id: 10092, rank: 10 }, ...dmgSk] };
+  const P = prepare({ mode: 'pve', roundCap: 12, teams: [[{ ...owner, pet: { id: pid('Aegiswing'), rank: 6, adult: true, atk: 19800, def: 19100, hp: 84300, spd: 15200 } }], [{ kind: 'mob', key: '3704|3', level: 130, sr: 'Silver3', count: 1, fix: [72e9, 109546, 142569, 58281, 11.43, 50, 5.71, 11.43, 100, 5.71, 5.02, 4.61, 2863, 2863, 0, 0, 0, 0, 1790, 1790, 1400, 2200] }]] });
+  const pet = P.units.find((u) => u.kind === 'pet'), h = P.units.find((u) => u.kind === 'hero');
+  let onPet = 0, onOwner = 0, spawns = 0;
+  for (let s = 0; s < 6; s++) for (const e of simulate(P, 900 + s, true).events) { if (e.e === 'st' && e.k === 'atkUp' && e.on) { if (e.t === pet.id) onPet++; if (e.t === h.id) onOwner++; } if (e.e === 'spawn' && e.u === pet.id) spawns++; }
+  ok(SKILLS.filter((s) => s.pc).map((s) => s.id).sort().join() === '10060,10066,10077,10086,10092,10108', 'pc on Void Blessing, Valor Surge, Spirit Aegis, Gale Dance, Formation Breaker, Sanctified Soul');
+  ok(spawns >= 3 && onOwner > 0 && onPet === 0, `Formation Breaker skips the materialized 핌핌 (owner ${onOwner}, Fantomon ${onPet}, ${spawns} materializations)`);
+}
+// 6d) in PvP a Fantomon fights at most at its owner's rank cap (rank petLevel: 챔피언 III 130); PvE keeps the level
+{
+  const owner = { ...hero(null), cls: 'Dunjiashi', level: 150, rank: 'Gold3', atk: 432998, def: 371000, hp: 2130000, spd: 310000 };
+  const pim = { id: pid('Aegiswing'), rank: 6, adult: true, atk: 19800, def: 19100, hp: 84300, spd: 15200 };
+  const mk = (mode, level) => prepare({ mode, roundCap: 3, teams: [[{ ...owner, level, pet: pim }], [mode === 'pvp' ? { ...owner, uid: 'h2', level, pet: pim } : foe()]] }).units.find((u) => u.kind === 'pet');
+  const pv = mk('pvp', 150), pe = mk('pve', 150), at130 = mk('pve', 130);
+  ok(pv.level === 130 && pe.level === 150 && pv.matSt.spd === at130.matSt.spd && pv.matSt.spd < pe.matSt.spd, `Lv150 챔피언 III: Fantomon Lv${pv.level} in PvP (SPD ${pv.matSt.spd}), Lv${pe.level} in PvE (SPD ${pe.matSt.spd})`);
+}
 // 7) 헥시티 adult fades after 3 turns with a burst
 {
   // a materialized Fantomon's fixed stats outgrow heroBase's: a bigger pack keeps the fight going past its 3 turns

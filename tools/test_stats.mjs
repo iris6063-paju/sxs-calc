@@ -45,5 +45,11 @@ const hits = (h, seed = 3) => { const P = prepare({ mode: 'pve', roundCap: 4, te
   const boss = Math.round(mobBaseAt('Silver3', 130, 0));
   ok(boss === 24323 && Math.round(mobBaseAt('Silver3', 130, 1)) === 8935 && rankBaseAt('Silver3', 130, 0) === 50416, `숙련 III boss at Lv130 (신수 시련): mastery base ${boss}, affinity base ${Math.round(mobBaseAt('Silver3', 130, 1))} (family table 50,416)`);
 }
+// Season Levels (Season 2: 챔피언 III runs Lv131–280): the family tables are read past the LV tables' Lv250, and the
+// Champion family stops growing at Lv220 (purrwikimania Flat stats to percent)
+{
+  ok(rankBaseAt('Gold3', 280, 2) === rankBaseAt('Gold3', 220, 2) && rankBaseAt('Gold3', 220, 2) > rankBaseAt('Gold3', 200, 2) && statBases(280, 'Gold3').val === rankBaseAt('Gold3', 220, 2), `챔피언 III Lv280 reads the Lv220 row (Crit base ${rankBaseAt('Gold3', 280, 2)})`);
+  ok(rankBaseAt('Saint3', 300, 2) > rankBaseAt('Saint3', 250, 2), `마스터 III past Lv250 keeps growing (${rankBaseAt('Saint3', 250, 2)} → ${rankBaseAt('Saint3', 300, 2)})`);
+}
 console.log(bad ? `FAILURES: ${bad}` : 'all stats-screen tests passed');
 process.exit(bad ? 1 : 0);

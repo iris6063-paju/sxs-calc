@@ -320,6 +320,9 @@ while ((sm = secRe.exec(skillsHtml))) {
     // ranged Technique that keeps its distance (SkillAiCfg: RangeType Far, not DontKeepDistance): on the turn's last
     // cast the AI picks the cell farthest from the nearest enemy among those hitting the most targets
     { const g = DUELSK.get(id); if (g && g.ec && g.ec.rangeType === 'Far' && !g.ec.dontKeepDistance) s.kd = 1; }
+    // a buff that only allied characters can take (SkillAiCfg target FriendPlayerAndNpc, build 172): summons,
+    // materialized Fantomons and clones are skipped (Void Blessing, Valor Surge, Gale Dance, Formation Breaker, …)
+    { const g = DUELSK.get(id); if (g && g.ec && g.ec.target === 'FriendPlayerAndNpc') s.pc = 1; }
     // multi-hit on large targets: the game's hit configs (one hit per config that touches the body)
     if (s.multi && PARTS[id]) { s.parts = PARTS[id].map((p) => p.map(([x, f]) => [x, f + (FWD0[id] || 0)])); }
     if (s.eff && !s.eff.length) delete s.eff;

@@ -55,11 +55,13 @@ const sdr = (sr, L) => (1 + rankBaseAt(sr, L, 5) / 10000) * (1 + rankBaseAt(sr, 
   const low = pvpGovernor(prepare(duel(hero(60, { skills: [{ id: 10000, rank: 6 }] }), hero(60), { pvpBalance: true })).units, 150);
   ok(low.rankScale === 1, `skill rank below the server's: ×${low.rankScale}`);
 }
-// 5. PvP rates: the five heal Techniques and the shield Techniques at 45%, Charm heals via their statuses / trigger skills
+// 5. PvP rates: the heal Techniques at 50% (45% before build 150), the shield Techniques at 45%, Charm heals via their
+//    statuses / trigger skills
 {
-  ok([10020, 10021, 10096, 10123, 10143].every((id) => PVPR[id] && PVPR[id][0] === 0.45), 'heal Techniques ×0.45 in PvP');
+  ok([10020, 10021, 10096, 10123, 10143].every((id) => PVPR[id] && PVPR[id][0] === 0.5), 'heal Techniques ×0.5 in PvP (build 150: 0.45 → 0.50)');
+  ok(PVPR[10060] && PVPR[10060][0] === 0.5 && PVPR[10060][1] === 1, "Void Blessing's 5% heal ×0.5 (its child hit's childPvp)");
   ok([10046, 10032, 10165, 10140].every((id) => PVPR[id] && PVPR[id][0] === 0.45), 'shield Techniques (Guardian Ring, Desperate Protection, Frost Protection, Twin Radiance Shield) ×0.45');
-  ok(PVPR[10570] && PVPR[10570][0] === 0.45 && PVPR[10570][1] === 1 && PVPR[10539] && PVPR[10539][1] === 0, 'Overhealing ×0.45 (governed trigger skill), Pure Protection ×0.45 (its own status, not governed)');
+  ok(PVPR[10570] && PVPR[10570][0] === 0.5 && PVPR[10570][1] === 1 && PVPR[10539] && PVPR[10539][0] === 0.45 && PVPR[10539][1] === 0, 'Overhealing ×0.5 (governed trigger skill), Pure Protection ×0.45 (its own status, not governed)');
 }
 // 6. monsters carry their own pair (curve columns) in PvE
 {

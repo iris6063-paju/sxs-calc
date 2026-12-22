@@ -585,9 +585,10 @@ if (have.has('duel.json')) {
 }
 
 /* PvP rates (duel.json pvp ÷ 10000) of the heals, shields and lifesteal a hero skill or Charm makes: the skill's own
-   rate (the five heal Techniques, 45%) and those of the statuses and trigger skills it names ("status": / "skill": ids,
-   one level down a trigger skill). In PvP the game multiplies these amounts by the rate. [rate, governed]: a Technique,
-   or a trigger skill the PvP governor scales (gov ≠ false); a Charm's own statuses are not governed. */
+   rate (the heal Techniques: 45%, 50% since build 150; shields 45%), a child hit's (Void Blessing's 5% heal,
+   childPvp) and those of the statuses and trigger skills it names ("status": / "skill": ids, one level down a trigger
+   skill). In PvP the game multiplies these amounts by the rate. [rate, governed]: a Technique, or a trigger skill the
+   PvP governor scales (gov ≠ false); a Charm's own statuses are not governed. */
 const PVPR = {};
 if (have.has('duel.json')) {
   const duel = J('duel.json');
@@ -595,6 +596,7 @@ if (have.has('duel.json')) {
   const refs = (o, key) => [...JSON.stringify(o).matchAll(new RegExp('"' + key + '":([0-9]+)', 'g'))].map((m) => +m[1]);
   for (const s of duel.skills) {
     let r = s.pvp && s.pvp < 10000 ? s.pvp / 10000 : 1, g = s.id < 10500 ? 1 : 0;
+    for (const v of refs(s, 'childPvp')) if (v && v < 10000 && v / 10000 < r) { r = v / 10000; g = s.id < 10500 ? 1 : 0; }
     for (const id of refs(s, 'status')) { const x = stRate(id); if (x && x < r) { r = x; g = s.id < 10500 ? 1 : 0; } }
     for (const id of refs(s, 'skill')) {
       const t = duel.trig[String(id)]; if (!t) continue;

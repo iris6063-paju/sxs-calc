@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
-import { CLASSES, SKILLS, MAPS, RANKS, MAXLV } from './gamedata.js';
-import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef } from './engine.js';
+import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
+import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV } from './engine.js';
 import { createStage, GROUND_LIST } from './scene.js';
 import { ST_KO } from './status.js';
 import { loadSheets, designOf, sheet, sheetURL, faceIndex } from './sheets.js';
@@ -442,7 +442,7 @@ function heroHtml(u) {
         <label class="f"><span>직업</span><select data-f="cls" data-val="${u.cls}">${CLS_OPTS}</select></label>
       </div>
       ${turnStrip(u.cls)}
-      <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${MAXLV}"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button></div>
+      <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 챔피언 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button></div>
       <div class="grid4">${fld('공격', 'atk', u.atk, 'min="1"', 'big atk')}${fld('방어', 'def', u.def, 'min="0"', 'big def')}${fld('생명', 'hp', u.hp, 'min="1"', 'big hp')}${fld('속도', 'spd', u.spd, 'min="1"', 'big spd')}</div>
       <div class="sec"><span>전투 스킬 · 위에서부터 순서대로 사용</span><span class="hint">품질</span></div>
       ${[0, 1, 2, 3].map((i) => skillBlock(u, i)).join('')}
@@ -625,7 +625,7 @@ function onTeamInput(ti, e, commit) {
       else { u.sr = mob.sr; u.level = mob.lv; if (mob.fixed) u.fix = mob.st; if (u.key.endsWith('|2')) u.uws = 1; }
       rerenderUnit(card, u);
     }
-    else if (k === 'level') { if (u.kind === 'mob' && mobFixed(u)) return; u.level = u.kind === 'mob' ? Math.max(1, Math.min(380, +t.value || 1)) : Math.max(1, Math.min(MAXLV, Math.round(+t.value || 1))); if (commit) rerenderUnit(card, u); }
+    else if (k === 'level') { if (u.kind === 'mob' && mobFixed(u)) return; u.level = u.kind === 'mob' ? Math.max(1, Math.min(380, +t.value || 1)) : Math.max(1, Math.min(HERO_MAXLV, Math.round(+t.value || 1))); if (commit) rerenderUnit(card, u); }
     else if (k === 'count') { const others = countUnits(state.teams[f.ti]) - u.count; u.count = Math.max(1, Math.min(20, MAX_UNITS - others, Math.round(+t.value || 1))); if (commit) { const n = rerenderUnit(card, u); $('.team-head span', n.closest('.team')).textContent = countUnits(state.teams[f.ti]) + '명'; } }
     else { u[k] = num(t.value, k === 'def' ? 0 : 1); const mini = $('[data-mini]', card); if (mini) mini.innerHTML = heroMini(u); }
   } else if (t.dataset.adv) { if (t.value === '') delete u.adv[t.dataset.adv]; else u.adv[t.dataset.adv] = +t.value; }
