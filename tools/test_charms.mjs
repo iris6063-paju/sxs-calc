@@ -30,7 +30,7 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
 }
 // Resurrection: an allied adventurer is revived once
 {
-  const weak = hero({ uid: 'w', name: '약함', hp: b.hp * 2, def: b.def, skills: [], cell: [10, 9] });
+  const weak = hero({ uid: 'w', name: '약함', hp: b.hp * 0.5, def: b.def, skills: [], cell: [10, 9] });
   const runs = many([[weak, hero({ uid: 'r', name: '부활', skills: [], hp: b.hp * 400, charms: [{ id: 10531, rank: 6 }], cell: [12, 8] })], [foe({ count: 5, level: L + 10 })]], 10, 12);
   ok(label(runs, '리바이벌') > 0, `Resurrection revives (${label(runs, '리바이벌')}×, at most once a fight)`);
   ok(runs.every(({ r }) => r.events.filter((e) => e.e === 'cast' && e.n === '리바이벌').length <= 1), 'once per battle');

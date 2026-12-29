@@ -287,6 +287,11 @@ tr.b .dot { background: var(--red); }
 .f.atk input { border-color: #7a4a3a; } .f.def input { border-color: #3d5f7c; } .f.hp input { border-color: #3f6b45; } .f.spd input { border-color: #77673a; }
 .lvrow { display: flex; gap: 6px; align-items: end; }
 .lvrow .f { flex: 1; }
+.pwrow, .recrow { display: grid; grid-template-columns: 128px 1fr; gap: 8px; align-items: end; margin-top: 8px; }
+.recrow { grid-column: 1 / -1; margin-top: 2px; }
+.pwrow > *, .recrow > * { min-width: 0; }
+.pwrow .note, .recrow .note { margin: 0; align-self: center; }
+.pwrow .note b.dn { color: var(--red); } .pwrow .note b.up { color: var(--green); }
 .lvrow .btn { padding: 7px 8px; font-size: 11.5px; white-space: nowrap; }
 .sec { margin-top: 12px; font-size: 12px; font-weight: 800; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
 .skill { margin-top: 6px; background: #1d1c1a; border: 1px solid var(--line); border-radius: 10px; padding: 7px 8px; }

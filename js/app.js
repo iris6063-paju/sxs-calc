@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
-import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV, bossTaken } from './engine.js';
+import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, RANK_ORDER, floorPower, powerEst, powerGap, bossTaken } from './engine.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
@@ -13,6 +13,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const fmt = (n) => Math.round(n).toLocaleString('ko-KR');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** 전투력 the way the game writes it (5.25M), and back: 5.25M · 525만 · 5,250,000 · a bare 5.25 is read as millions */
+const fmtP = (n) => { for (const [u, d] of [['B', 1e9], ['M', 1e6], ['K', 1e3]]) if (n >= d) return `${+(n / d).toFixed(2)}${u}`; return String(Math.round(n)); };
+const parseP = (t) => { const m = /^([\d.]+)([kmb천만억]*)$/i.exec(String(t).replace(/[,\s]/g, '')); if (!m || !(+m[1] > 0)) return 0; const n = +m[1], q = { k: 1e3, m: 1e6, b: 1e9, '천': 1e3, '만': 1e4, '억': 1e8 }[m[2].toLowerCase()] || (m[2] ? 0 : n < 1000 ? 1e6 : 1); return Math.min(1e12, Math.round(n * q)); };
 const uid = () => 'u' + Math.random().toString(36).slice(2, 9);
 const KEY = 'sxs-calc-v2';
 const MAX_UNITS = 24;
@@ -64,7 +67,7 @@ const fightUnits = (f, g, fi) => {
   return out;
 };
 const CATALOG = [
-  { id: 'fantasia', groups: MAPS.map((m) => ({ id: m.id, ko: m.ko, n: m.floors.length, label: (i) => `${i}층 · Lv.${m.floors[i - 1][0]}`, units: (i) => floorUnits(m.id, i) })) },
+  { id: 'fantasia', groups: MAPS.map((m) => ({ id: m.id, ko: m.ko, n: m.floors.length, label: (i) => `${i}층 · Lv.${m.floors[i - 1][0]} · 권장 ${fmtP(floorPower(m.id, i))}`, units: (i) => floorUnits(m.id, i) })) },
   ...ENC.map((m) => ({ id: m.id, groups: m.groups.map((g) => ({ id: g.id, ko: g.ko, n: g.fights.length, label: (i) => `${g.fights[i - 1][0]} · Lv.${g.fights[i - 1][3]}`, units: (i) => fightUnits(g.fights[i - 1], g, i - 1) })) })),
 ];
 const MOBSKILL_ICON = (s) => (s.ic ? `<span class="ico has-img mob" style="--c:${(EL[s.el] || EL.none).c}"><img src="assets/mobskills/${s.ic}.png" alt="" loading="lazy" onerror="this.parentNode.classList.remove('has-img');this.remove()"><b class="eldot"></b></span>` : '');
@@ -88,7 +91,17 @@ function newHero(cls = 'Huwei', level = 40, name = '캐릭터', mult = 2.5) {
 function petDefaults(h, id) { const p = PET.get(id); return { id, rank: 3, adult: false, hp: Math.round(h.hp * p.base[0] / 100), atk: Math.round(h.atk * p.base[1] / 100), def: Math.round(h.def * p.base[2] / 100), spd: Math.round(h.spd * p.base[3] / 100) }; }
 const PVE_CAP = 15;
 function demo() {
-  return { v: 2, mode: 'pve', runs: 1000, roundCap: { pve: PVE_CAP, pvp: 100 }, mobCoef: 100, pvpBalance: true, serverDays: 150, pvEst: true, preset: { mode: 'fantasia', group: 'fa1', n: 71 }, teams: [[newHero('Huwei', 40, '나')], floorUnits('fa1', 71)] };
+  return { v: 2, mode: 'pve', runs: 1000, roundCap: { pve: PVE_CAP, pvp: 100 }, mobCoef: 100, pvpBalance: true, serverDays: 150, pvEst: true, preset: { mode: 'fantasia', group: 'fa1', n: 71 }, recPower: floorPower('fa1', 71), teams: [[newHero('Huwei', 40, '나')], floorUnits('fa1', 71)] };
+}
+/** the recommended Power of a preset fight (Fantasia Ascent floors carry one), 0 = the rule is off */
+const presetPower = (mode, group, n) => (mode === 'fantasia' ? floorPower(group, n) : 0);
+/** the floor a saved opponent team came from, for setups saved before the recommended Power was kept (0 = no floor) */
+function powerOfTeam(team, p) {
+  const sig = (t) => t.map((u) => `${u.key}|${u.level}|${u.count}`).sort().join(), want = sig(team);
+  if (!team.length || team.some((u) => u.kind !== 'mob' || u.fix)) return 0;
+  if (p && p.mode === 'fantasia' && MAP.get(p.group) && sig(floorFoes(p.group, p.n)) === want) return floorPower(p.group, p.n);
+  for (const m of MAPS) for (let f = 1; f <= m.floors.length; f++) if (m.floors[f - 1][0] === team[0].level && sig(floorFoes(m.id, f)) === want) return floorPower(m.id, f);
+  return 0;
 }
 const b64e = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
@@ -138,8 +151,10 @@ function sanitize(s) {
     const prank = typeof s.prank === 'string' && s.prank ? (/^(Godtouched|Demigod)\d$/.test(s.prank) ? s.prank + '_1' : s.prank === 'Norank' ? 'Norank' : s.prank + '1') : '';
     const rank = SUBRANKS.includes(u.rank) ? u.rank : SUBRANKS.includes(prank) ? prank : '';
     return { uid: u.uid || uid(), kind: 'hero', name: String(u.name || '캐릭터').slice(0, 20), cls: u.cls, level: +u.level || 1, rank, atk: +u.atk || 1, def: +u.def || 0, hp: +u.hp || 1, spd: +u.spd || 1, adv: migrateAdv(u.adv && typeof u.adv === 'object' ? u.adv : {}, +u.level || 1, rank),
+      ...(+u.power > 0 ? { power: Math.min(1e12, Math.round(+u.power)) } : {}),
       skills: four(u.skills, (x) => x.custom || SK.has(x.id)), charms: four(u.charms, (x) => CHARM.has(x.id)), pet, cell: cellOf(u.cell) };
   }));
+  out.recPower = s.recPower == null ? powerOfTeam(out.teams[1], out.preset) : Math.max(0, Math.min(1e12, Math.round(+s.recPower) || 0));
   return out;
 }
 function load() {
@@ -152,15 +167,16 @@ let saveT = 0, rosterT = 0, lastRes = null, lastSetup = null, running = false;
 
 function toSetup() {
   return {
-    mode: state.mode, roundCap: state.roundCap[state.mode], pvpBalance: state.pvpBalance, serverDays: state.serverDays, mobCoef: state.mobCoef / 100, pvEst: state.pvEst !== false,
+    mode: state.mode, roundCap: state.roundCap[state.mode], pvpBalance: state.pvpBalance, serverDays: state.serverDays, mobCoef: state.mobCoef / 100, pvEst: state.pvEst !== false, recPower: state.mode === 'pve' ? state.recPower || 0 : 0,
     teams: state.teams.map((t) => t.map((u) => (u.kind === 'mob' ? { kind: 'mob', uid: u.uid, key: u.key, level: u.level, count: u.count, sr: u.sr, fix: u.fix, uws: u.uws, cell: u.cell }
-      : { kind: 'hero', uid: u.uid, name: u.name, cls: u.cls, level: u.level, rank: u.rank || '', atk: u.atk, def: u.def, hp: u.hp, spd: u.spd, ...u.adv, skills: u.skills, charms: u.charms, pet: u.pet, cell: u.cell }))),
+      : { kind: 'hero', uid: u.uid, name: u.name, cls: u.cls, level: u.level, rank: u.rank || '', atk: u.atk, def: u.def, hp: u.hp, spd: u.spd, ...u.adv, power: u.power || 0, skills: u.skills, charms: u.charms, pet: u.pet, cell: u.cell }))),
   };
 }
 const countUnits = (t) => t.reduce((s, u) => s + (u.kind === 'mob' ? u.count : 1), 0);
 function touch(noRoster) {
   clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }, 300);
   if (lastRes) { $('#results').classList.add('stale'); $('#winTag').hidden = true; }
+  refreshPower();
   if (!noRoster) { clearTimeout(rosterT); rosterT = setTimeout(showRoster, 220); }
 }
 
@@ -383,7 +399,31 @@ const MOB_OPTS = MAPS.map((m) => `<optgroup label="등반 · ${m.ko}">` + ALL_MO
   + [['1', '일일 던전'], ['2', '길드 토벌 보스'], ['3', '신수 시련 (히에로몬)']].map(([v, ko]) => `<optgroup label="${ko}">` + ALL_MOBS.filter((x) => !x.map && x.k.endsWith('|' + v)).map(mobOpt).join('') + '</optgroup>').join('');
 const PET_OPTS = '<option value="">없음</option>' + PETS.map((p) => `<option value="${p.id}">${p.ok ? `${p.ko} · ${p.en}` : `${p.en} (${p.ko}?)`} · ${p.role}</option>`).join('');
 const fld = (label, f, val, extra = '', cls = '') => `<label class="f ${cls}"><span>${label}</span><input type="number" data-f="${f}" value="${val}" ${extra}></label>`;
-const heroMini = (u) => `<span>공 ${fmt(u.atk)}</span><span>방 ${fmt(u.def)}</span><span>생 ${fmt(u.hp)}</span><span>속 ${fmt(u.spd)}</span>`;
+const heroMini = (u) => `<span>공 ${fmt(u.atk)}</span><span>방 ${fmt(u.def)}</span><span>생 ${fmt(u.hp)}</span><span>속 ${fmt(u.spd)}</span>${state.mode === 'pve' ? `<span>전투력 ${powerText(u)}</span>` : ''}`;
+/* the recommended Power of the stage: what it does to one character */
+const powerText = (u) => (u.power > 0 ? fmtP(u.power) : `${fmtP(powerEst({ ...u, ...u.adv }))} (추정)`);
+const mul = (x) => `×${x.toFixed(2)}`;
+function powerRule(u) {
+  const mobs = state.teams[1].filter((m) => m.kind === 'mob');
+  if (state.mode !== 'pve' || !(state.recPower > 0) || !mobs.length) return null;
+  const g = powerGap(u.power > 0 ? u.power : powerEst({ ...u, ...u.adv }), state.recPower, Math.max(1, ...mobs.map((m) => Math.floor(m.level))));
+  // off against monsters of a lower rank than the character's
+  const mr = mobs.map((m) => { const b = MOB.get(m.key); return rankGroup(b.map ? mapOf(b, m.sr).sr : m.sr || b.sr); });
+  return { g, off: !!u.rank && mr.every((r) => RANK_ORDER.indexOf(rankGroup(u.rank)) > RANK_ORDER.indexOf(r)) };
+}
+function powerNote(u) {
+  const r = powerRule(u);
+  if (!r) return '게임 프로필의 전투력을 넣으세요 (예: 5.25M). 비워 두면 능력치로 추정합니다.';
+  if (r.off) return `권장 ${fmtP(state.recPower)} · 몹보다 높은 랭크라 전투력 보정 없음`;
+  return `권장 ${fmtP(state.recPower)} · 내 피해 <b class="${r.g[0] < 1 ? 'dn' : 'up'}">${mul(r.g[0])}</b> · 받는 피해 <b class="${r.g[1] > 1 ? 'dn' : 'up'}">${mul(r.g[1])}</b>${u.power > 0 ? '' : ' — 추정 전투력 기준입니다. 게임 프로필의 전투력을 넣으면 정확해집니다.'}`;
+}
+function refreshPower() {
+  $$('.unit.hero').forEach((card) => {
+    const f = findUnit(card.dataset.uid); if (!f || f.u.kind !== 'hero') return;
+    const n = $('[data-pwnote]', card), i = $('[data-f="power"]', card), m = $('[data-mini]', card);
+    if (n) n.innerHTML = powerNote(f.u); if (i) i.placeholder = `추정 ${fmtP(powerEst({ ...f.u, ...f.u.adv }))}`; if (m) m.innerHTML = heroMini(f.u);
+  });
+}
 
 function skillBlock(u, i) {
   const sl = u.skills[i]; let body = '', btn;
@@ -466,6 +506,7 @@ function heroHtml(u) {
       ${turnStrip(u.cls)}
       <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 아크 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button><button class="btn ocr-btn" data-act="ocr" title="게임의 능력치 화면 캡처를 읽어 자동으로 채웁니다">📷 캡처로 입력</button></div>
       <div class="grid4">${fld('공격', 'atk', u.atk, 'min="1"', 'big atk')}${fld('방어', 'def', u.def, 'min="0"', 'big def')}${fld('생명', 'hp', u.hp, 'min="1"', 'big hp')}${fld('속도', 'spd', u.spd, 'min="1"', 'big spd')}</div>
+      ${state.mode === 'pve' ? `<div class="pwrow"><label class="f"><span>전투력</span><input type="text" data-f="power" value="${u.power > 0 ? fmtP(u.power) : ''}" placeholder="추정 ${fmtP(powerEst({ ...u, ...u.adv }))}" autocomplete="off" title="게임 프로필 화면의 전투력. 5.25M · 525만 · 5250000 모두 됩니다"></label><div class="note" data-pwnote>${powerNote(u)}</div></div>` : ''}
       <div class="sec"><span>전투 스킬 · 위에서부터 순서대로 사용</span><span class="hint">품질</span></div>
       ${[0, 1, 2, 3].map((i) => skillBlock(u, i)).join('')}
       <div class="sec"><span>비법 (패시브 4칸)</span><span class="hint">품질</span></div>
@@ -506,12 +547,19 @@ function mobHtml(u) {
   // a self counter state (Momentum Backlash, Reflection Mask)
   const csTags = (s) => { const e = EL[s.el] || EL.none; return `<span class="tag el" style="background:${e.c}">${e.ko}</span>` + tag('자신 · 반격 태세') + tag(s.next ? '다음 자기 턴 시작까지' : `${s.t || 1}턴`) + tag(`전투 스킬에 맞으면 공격자에게 ${e.ko} 대미지 1회`) + (s.nd ? tag('해제 불가') : ''); };
   // buffs, heals, shields, stances, ground effects, summons (tools/mobskills.mjs): their text and whether the sizes are estimates
-  const fxTags = (s) => (s.kind === 'none' ? tag(`⚠ 미반영 · ${s.why || '자료 없음'}`, 'warn') : s.est ? (state.pvEst !== false ? tag('추정 수치로 반영', 'est') : tag('추정값 꺼짐 · 미반영', 'warn')) : tag('반영', 'ok'));
+  const mc = state.mobCoef / 100, R = mobReal(mob.k);
+  const cdTag = (cd, open) => tag((cd ? `${cd + 1}턴마다` : '매 턴') + (open ? ' · 시작부터' : ''), 'time');
+  const fxTags = (s) => (s.kind !== 'none' && R && mobFxReal(s) ? tag('게임 자료 수치로 반영', 'ok') + cdTag(mobFxReal(s).cd, mobFxReal(s).open) : s.kind === 'none' ? tag(`⚠ 미반영 · ${s.why || '자료 없음'}`, 'warn') : s.est ? (state.pvEst !== false ? tag('추정 수치로 반영', 'est') : tag('추정값 꺼짐 · 미반영', 'warn')) : tag('반영', 'ok'));
   const STANCE_KO = { tb: '쌍검 자세', gs: '대검 자세' };
-  // ordinary mob damage skills: the assumed coefficient (engine mobHitCoef) with the 「몹 스킬 계수」 setting applied
-  const mobCoefTag = (s) => { const h = s.hits || 1, c = +(mobHitCoef(s, state.mobCoef / 100) * 100).toFixed(1); return tag(h <= 1 ? `${c}% (가정)` : s.sp && s.sp.k === 'scatter' ? `낙하 1회당 ${c}% (가정)` : `타당 ${c}% · 합계 ${+(c * h).toFixed(1)}% (가정)`, 'est'); };
+  // ordinary mob damage skills: the game's coefficient and cooldown (js/mobkits.js), or the assumed coefficient of a
+  // monster the data does not have, with the 「몹 스킬 계수」 setting applied
+  const mobCoefTag = (s) => {
+    const r = R && R[s.en], h = s.hits || 1, c = +(mobSkillCoef(mob.k, s, mc) * 100).toFixed(1), as = r ? '' : ' (가정)', cls = r ? '' : 'est';
+    if (R && !r) return tag('⚠ 자료에 대미지 계수가 없어 뺐습니다', 'warn');
+    return tag(h <= 1 ? `${c}%${as}` : s.sp && s.sp.k === 'scatter' ? `낙하 1회당 ${c}%${as}` : `타당 ${c}% · 합계 ${+(c * h).toFixed(1)}%${as}`, cls) + (r ? cdTag(r[1], r[2]) : '');
+  };
   const sk = mob.sk.map((s) => `<div class="skill"><div class="mobsk">${MOBSKILL_ICON(s)}<div><b>${esc(s.ko || s.en)}</b>${s.ko ? ` <small class="en">${esc(s.en)}</small>` : ''}${(s.h || s.kind) && s.d ? `<div class="desc" style="margin-top:2px">${esc(s.d)}</div>` : ''}<div class="sum" style="margin:3px 0 0">${s.h ? kitTags(s) : s.kind === 'counterSt' ? csTags(s) : s.kind === 'mobfx' || s.kind === 'none' ? fxTags(s) : skillTags({ ...s, kind: 'dmg', cd: 0 }, null) + mobCoefTag(s) + (s.sp && s.sp.k === 'scatter' ? tag(`무작위 ${s.sp.n}회${s.sp.min ? ` (최소 ${s.sp.min})` : ''}`) : '') + (s.rage ? tag('격노 상태 전용') : '') + (s.stance ? tag(STANCE_KO[s.stance] + (s.starter ? ' 시작 스킬' : '')) : '')}</div></div></div></div>`).join('');
-  const pvs = (mob.pv || []).map((id) => MOB_PV[id]).filter(Boolean);
+  const pvs = (mob.pv || []).map((id) => mobPvOf(id)).filter(Boolean);
   const pvBadge = (p) => (p.k === 'none' ? tag(`⚠ 미반영 · ${p.why || '효과 비공개'}`, 'warn') : p.est ? (state.pvEst !== false ? tag('추정 수치로 반영', 'est') : tag('추정값 꺼짐 · 미반영', 'warn')) : tag('반영', 'ok'));
   const pvHtml = pvs.length ? `<div class="sec"><span>비전 (패시브 ${pvs.length})</span></div>` + pvs.map((p) => `<div class="skill"><div class="mobsk">${p.i ? MOBSKILL_ICON({ ic: p.i, el: p.el || 'none' }) : '<span class="ico mob"><em>✦</em></span>'}<div><b>${esc(p.ko)}</b> <small class="en">${esc(p.en)}</small><div class="desc" style="margin-top:2px">${esc(p.d)}</div><div class="sum" style="margin:4px 0 0">${pvBadge(p)}</div></div></div></div>`).join('') : '';
   const er = mob.er ? Object.entries(mob.er).map(([k, v]) => `받는 ${EL[k].ko} 대미지 ${v > 0 ? '+' : ''}${Math.round(v * 100)}%`).join(' · ') : '';
@@ -535,7 +583,7 @@ function mobHtml(u) {
       })()}
       <div class="mobstats"><span>치명타 대미지 ${st.critDmg}%</span><span>막기 대미지 저항 ${st.blockEff}%</span>${st.critRate ? `<span>치명타율 ${st.critRate}%</span>` : ''}${st.blockRate ? `<span>막기율 ${st.blockRate}%</span>` : ''}${st.dmgRes ? `<span>대미지 저항 ${st.dmgRes}%</span>` : ''}${er ? `<span>${er}</span>` : ''}${st.ele ? (() => { const e = st.ele, a = Object.values(e.aff), g = Object.values(e.aeg), one = (v) => (v.every((x) => x === v[0]) ? fmt(v[0]) : `${fmt(Math.min(...v))}~${fmt(Math.max(...v))}`); return `${a.some(Boolean) ? `<span>원소 친화력 ${one(a)}</span><span>원소 가호 ${one(g)}</span>` : ''}${e.mast ? `<span>원소·물리 마스터리 ${fmt(e.mast)}</span><span>원소·물리 저항 ${fmt(e.eres)}</span>` : ''}`; })() : ''}</div>
       ${mob.raid ? `<div class="note" style="margin:4px 0 0">레이드 보스 · 몸체 5×5 · 이동력 ${mob.raid.move}칸 · ${mob.raid.rounds}라운드. 섬멸의 발톱(9×3)은 게임 자료에 대미지 계수가 없어 뺐습니다.</div>` : mob.kit ? `<div class="note" style="margin:4px 0 0">몸체 ${mob.sz}×${mob.sz} · 스킬은 게임 자료의 타격 구역을 한 타씩 처리합니다(넉백으로 밀린 대상이 다음 타격 범위에 다시 들어가면 또 맞음). 계수 조정(「몹 스킬 계수」)은 적용되지 않습니다.</div>` : ''}
-      <div class="sec"><span>${mob.kit ? '스킬 (게임 자료 · 준비된 스킬을 순서대로 모두 사용)' : `스킬 (턴당 1개 · 계수 가정: 1타 100% · 여러 타는 타당 60%, 연타 합계 최대 200%${state.mobCoef !== 100 ? ` · ×${state.mobCoef}%` : ''})`}</span></div>${sk}${pvHtml}
+      <div class="sec"><span>${mob.kit ? '스킬 (게임 자료 · 준비된 스킬을 순서대로 모두 사용)' : (R ? '스킬 (게임 자료 · 준비된 스킬을 순서대로 모두 사용' : '스킬 (자료 없음 · 턴당 1개 · 계수 가정: 1타 100% · 여러 타는 타당 60%') + (state.mobCoef !== 100 ? ` · ×${state.mobCoef}%)` : ')')}</span></div>${sk}${pvHtml}
     </div></article>`;
 }
 function presetHtml() {
@@ -545,7 +593,8 @@ function presetHtml() {
     <select id="pMode">${CATALOG.map((m) => `<option value="${m.id}" ${m.id === mode.id ? 'selected' : ''}>${MODE_KO[m.id]}</option>`).join('')}</select>
     <select id="pGroup">${mode.groups.map((g) => `<option value="${g.id}" ${g.id === grp.id ? 'selected' : ''}>${esc(g.ko)}</option>`).join('')}</select>
     <select id="pFight">${fights}</select>
-    <button class="btn" data-act="loadEnc">불러오기</button></div>`;
+    <button class="btn" data-act="loadEnc">불러오기</button>
+    ${state.mode === 'pve' ? `<div class="recrow"><label class="f"><span>권장 전투력</span><input type="text" id="recInp" value="${state.recPower > 0 ? fmtP(state.recPower) : ''}" placeholder="없음" autocomplete="off"></label><div class="note">내 전투력과의 차이만큼 양쪽 피해가 달라집니다. 환상계단은 자동 입력, 비우면 보정 없음.</div></div>` : ''}</div>`;
 }
 function renderTeam(ti) {
   const el = ti ? $('#teamB') : $('#teamA'), team = state.teams[ti];
@@ -625,12 +674,12 @@ function onTeamClick(ti, e) {
   if (act === 'petBase' && f && f.u.pet) { const keep = f.u.pet; f.u.pet = { ...petDefaults(f.u, keep.id), rank: keep.rank, adult: keep.adult }; rerenderUnit(card, f.u); touch(); return; }
   if (act === 'addHero') { if (countUnits(team) >= MAX_UNITS) return toast('한 팀은 최대 ' + MAX_UNITS + '명입니다'); const ref = state.teams[0].find((u) => u.kind === 'hero'); const h = newHero(ti ? 'Doushi' : 'Shushi', ref ? ref.level : 40, ti ? '상대 ' + (team.filter((u) => u.kind === 'hero').length + 1) : '동료 ' + team.filter((u) => u.kind === 'hero').length); team.push(h); openSet.add(h.uid); }
   else if (act === 'addMob') { if (countUnits(team) >= MAX_UNITS) return toast('한 팀은 최대 ' + MAX_UNITS + '명입니다'); const last = [...team].reverse().find((u) => u.kind === 'mob'); const m = MAPS[0]; const u = last ? { uid: uid(), kind: 'mob', key: last.key, level: last.level, sr: last.sr, count: 1, ...(last.fix ? { fix: last.fix } : {}), ...(last.uws ? { uws: 1 } : {}) } : { uid: uid(), kind: 'mob', key: m.floors[0][1], level: m.floors[0][0], count: 1 }; team.push(u); openSet.add(u.uid); }
-  else if (act === 'clear') team.length = 0;
+  else if (act === 'clear') { team.length = 0; if (ti) state.recPower = 0; }
   else if (act === 'del' && f) { team.splice(f.i, 1); openSet.delete(f.u.uid); }
   else if (act === 'dup' && f) { if (countUnits(team) + (f.u.kind === 'mob' ? f.u.count : 1) > MAX_UNITS) return toast('한 팀은 최대 ' + MAX_UNITS + '명입니다'); const c = JSON.parse(JSON.stringify(f.u)); c.uid = uid(); if (c.kind === 'hero') c.name = (c.name + ' 2').slice(0, 20); team.splice(f.i + 1, 0, c); }
   else if (act === 'loadEnc') {
     const mode = encMode($('#pMode').value), grp = encGroup(mode, $('#pGroup').value), n = Math.max(1, Math.min(grp.n, +$('#pFight').value || 1));
-    state.preset = { mode: mode.id, group: grp.id, n }; state.teams[1] = grp.units(n);
+    state.preset = { mode: mode.id, group: grp.id, n }; state.teams[1] = grp.units(n); state.recPower = presetPower(mode.id, grp.id, n);
     if (state.mode !== 'pve') setMode('pve', true);
     toast(`${grp.ko} · ${grp.label(n)}`);
     if (mode.id === 'crucible' && state.roundCap.pve !== 10) { state.roundCap.pve = 10; state.capUser = false; toast('신수 시련은 10턴 제한이라 라운드 제한을 10으로 맞췄습니다'); }
@@ -645,6 +694,7 @@ function onTeamInput(ti, e, commit) {
   const t = e.target, card = t.closest('.unit');
   if (t.id === 'pMode' && commit) { const m = encMode(t.value); state.preset = { mode: m.id, group: m.groups[0].id, n: 1 }; renderTeam(1); touch(true); return; }
   if (t.id === 'pGroup' && commit) { state.preset.group = t.value; state.preset.n = 1; renderTeam(1); touch(true); return; }
+  if (t.id === 'recInp') { state.recPower = parseP(t.value); if (commit) t.value = state.recPower > 0 ? fmtP(state.recPower) : ''; touch(true); return; }
   if (t.id === 'pFight') { state.preset.n = +t.value || 1; touch(true); return; }
   if (!card) return;
   const f = findUnit(card.dataset.uid); if (!f) return; const u = f.u;
@@ -652,6 +702,7 @@ function onTeamInput(ti, e, commit) {
   if (t.dataset.f) {
     const k = t.dataset.f;
     if (k === 'name') { u.name = t.value.slice(0, 20) || '캐릭터'; $('.unit-title b', card).textContent = u.name; }
+    else if (k === 'power') { const p = parseP(t.value); if (p) u.power = p; else delete u.power; if (commit) t.value = p ? fmtP(p) : ''; }
     else if (k === 'cls') { u.cls = t.value; u.skills = defaultSkills(u.cls); rerenderUnit(card, u); }
     else if (k === 'rank') { u.rank = SUBRANKS.includes(t.value) ? t.value : ''; if (commit) { rerenderUnit(card, u); renderTeam(1 - f.ti); } }
     else if (k === 'key') {
@@ -692,7 +743,8 @@ function syncSettings() {
   $('#daysInp').value = state.serverDays; $('#daysLabel').hidden = state.mode !== 'pvp' || !state.pvpBalance;
   const hasMob = state.teams.some((t) => t.some((u) => u.kind === 'mob'));
   $('#mobCoefLabel').hidden = !hasMob;
-  $('#pvLabel').hidden = !hasMob || !state.teams.some((t) => t.some((u) => u.kind === 'mob' && (MOB.get(u.key).pv || []).some((id) => MOB_PV[id] && MOB_PV[id].est)));
+  const hasEst = (k) => { const b = MOB.get(k); return (b.pv || []).some((id) => { const p = mobPvOf(id); return p && p.est; }) || b.sk.some((x) => x.est && !(mobReal(k) && mobFxReal(x))); };
+  $('#pvLabel').hidden = !hasMob || !state.teams.some((t) => t.some((u) => u.kind === 'mob' && hasEst(u.key)));
 }
 function setMode(mode, keep) {
   if (state.mode === mode) return;
@@ -700,10 +752,10 @@ function setMode(mode, keep) {
   if (!keep) {
     const foe = state.teams[1];
     if (mode === 'pvp' && foe.every((u) => u.kind === 'mob')) { const me = state.teams[0].find((u) => u.kind === 'hero'); const h = me ? JSON.parse(JSON.stringify(me)) : newHero('Doushi', 40); h.uid = uid(); h.name = '상대'; state.teams[1] = [h]; toast('대전 모드: 상대를 캐릭터로 바꿨습니다'); }
-    else if (mode === 'pve' && !foe.some((u) => u.kind === 'mob')) { const m = encMode(state.preset.mode), g = encGroup(m, state.preset.group); state.teams[1] = g.units(Math.min(g.n, state.preset.n || 1)); toast('몹 전투 모드: 저장된 전투를 불러왔습니다'); }
+    else if (mode === 'pve' && !foe.some((u) => u.kind === 'mob')) { const m = encMode(state.preset.mode), g = encGroup(m, state.preset.group); const n = Math.min(g.n, state.preset.n || 1); state.teams[1] = g.units(n); state.recPower = presetPower(m.id, g.id, n); toast('몹 전투 모드: 저장된 전투를 불러왔습니다'); }
     renderTeam(1);
   }
-  syncSettings(); touch();
+  renderTeam(0); syncSettings(); touch(); // the Power fields are for monster fights
 }
 $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
 $('#runsSel').addEventListener('change', (e) => { state.runs = +e.target.value; touch(true); });
@@ -964,6 +1016,10 @@ function fieldChips(setup) {
     c.push(['12라운드부터 라운드마다 대미지 +10%p · 치유·실드 −20%', 'PvP 전장 효과 (Swift Resolution I · II)']);
   }
   if (setup.teams.some((t) => t.some((u) => u.uws))) c.push(['United We Stand · 아군이 첫 3턴 받는 대미지 −99%', '길드 토벌 층 효과']);
+  if (setup.recPower > 0) {
+    c.push([`권장 전투력 ${fmtP(setup.recPower)}`, '권장 전투력과 캐릭터 전투력의 차이만큼 양쪽 피해를 조정 (게임 규칙)']);
+    for (const h of state.teams[0].filter((u) => u.kind === 'hero')) { const r = powerRule(h); if (r && !r.off) c.push([`${esc(h.name)} ${powerText(h)} · 내 피해 ${mul(r.g[0])} · 받는 피해 ${mul(r.g[1])}`, '']); }
+  }
   c.push([`라운드 제한 ${setup.roundCap}R`, '한 라운드 = 생존한 전원이 한 번씩 행동']);
   if (setup.teams.some((t) => t.some((u) => u.kind === 'mob'))) { if (setup.mobCoef !== 1) c.push([`몹 스킬 계수 ${Math.round(setup.mobCoef * 100)}%`, '']); if (setup.pvEst === false) c.push(['몹 비전·스킬 추정값 꺼짐', '']); const rk = [...new Set(setup.teams[0].filter((u) => u.kind === 'hero' && u.rank).map((u) => SUBRANK_KO(u.rank)))]; if (rk.length && setup.mode !== 'pvp') c.push([`랭크 ${rk.join(' · ')} · 랭크 차이 보정`, '']); }
   return c.map(([t, title]) => `<span class="fchip" title="${esc(title)}">${t}</span>`).join('');

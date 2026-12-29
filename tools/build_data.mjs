@@ -465,7 +465,7 @@ for (const [mid, file, ko, en, sr, rankKo] of MAP_DEF) {
     }
     return row;
   });
-  MAPS.push({ id: mid, ko, en, sr, rankKo, cls: clsOf, lvMin: floors[0][0], lvMax: floors[floors.length - 1][0], floors, low });
+  MAPS.push({ id: mid, ko, en, sr, rankKo, cls: clsOf, lvMin: floors[0][0], lvMax: floors[floors.length - 1][0], floors, low, pw: d.fights.map((f) => Math.round(f.power / 1000)) }); // pw: each floor's recommended Power, in thousands
 }
 log('mobs', MOBS.length, 'skills kept', keptSkills, 'dropped', droppedSkills);
 log('unknown statuses', JSON.stringify(unknownStatus));

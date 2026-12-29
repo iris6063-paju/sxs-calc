@@ -72,8 +72,8 @@ const d1 = (a, c) => Math.abs(a[0] - c[0]) + Math.abs(a[1] - c[1]);
   const BF = ALL_MOBS.find((m) => m.en === 'Bronze Face' && m.sr);
   let moved = 0, other = 0;
   for (let seed = 1; seed <= 20; seed++) {
-    const party = [0, 1, 2].map((i) => hero('h' + i, 'Fashi', [10000], [8 + 2 * i, 4], { atk: b.atk * 2, def: b.def * 50 }));
-    const P = prepare({ mode: 'pve', roundCap: 8, teams: [party, [{ kind: 'mob', uid: 'bf1', key: BF.k, level: L, count: 1, sr: BF.sr, cell: [7, 12] }, { kind: 'mob', uid: 'bf2', key: BF.k, level: L, count: 1, sr: BF.sr, cell: [13, 12] }]] });
+    const party = [0, 1, 2].map((i) => hero('h' + i, 'Fashi', [10000], [13 + i, 6], { atk: b.atk * 2, def: b.def * 50 }));
+    const P = prepare({ mode: 'pve', roundCap: 8, teams: [party, [{ kind: 'mob', uid: 'bf1', key: BF.k, level: L, count: 1, sr: BF.sr, cell: [9, 12] }, { kind: 'mob', uid: 'bf2', key: BF.k, level: L, count: 1, sr: BF.sr, cell: [13, 12] }]] });
     const r = simulate(P, seed, true);
     let movedNow = false, castNow = false;
     walk(P, r, (e, s) => {

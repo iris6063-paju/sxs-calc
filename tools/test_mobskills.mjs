@@ -1,15 +1,15 @@
 // Monster skills without direct damage of their own (tools/mobskills.mjs): buffs, heals, shields, stances, ground
 // effects, summons. Run: node tools/test_mobskills.mjs
-import { prepare, simulate, heroBase, ALL_MOBS, mobHitCoef } from '../js/engine.js';
+import { prepare, simulate, heroBase, ALL_MOBS, mobHitCoef, mobReal, mobSkillCoef } from '../js/engine.js';
 import { MOB_SKILL } from './mobskills.mjs';
 
 let bad = 0;
 const ok = (c, msg) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) bad++; };
 const mobOf = (en) => ALL_MOBS.find((m) => m.en === en && (m.map || m.sr) && !m.fixed) || ALL_MOBS.find((m) => m.en === en);
 /** a sturdy party (they rarely kill, so the monster gets many turns) against one monster; cells keep them in reach */
-function fight(en, { level, n = 1, seed = 1, rounds = 12, est = true, heroes = 2, atk = 0.2, cells, mc = 1 } = {}) {
+function fight(en, { level, n = 1, seed = 1, rounds = 12, est = true, heroes = 2, atk = 0.2, spd = 0.8, cells, mc = 1 } = {}) {
   const m = mobOf(en), L = level || m.lv || (m.map === 'fa4' ? 100 : m.map === 'fa3' ? 80 : 60), b = heroBase(L);
-  const party = Array.from({ length: heroes }, (_, i) => ({ kind: 'hero', uid: 'h' + i, name: '캐릭터' + i, cls: 'Zhanshi', level: L, atk: b.atk * atk, def: b.def * 50, hp: b.hp * 5e4, spd: b.spd * 0.8, blockRate: 0, skills: [{ id: 10008, rank: 6 }], cell: cells ? cells[i] : undefined }));
+  const party = Array.from({ length: heroes }, (_, i) => ({ kind: 'hero', uid: 'h' + i, name: '캐릭터' + i, cls: 'Zhanshi', level: L, atk: b.atk * atk, def: b.def * 50, hp: b.hp * 5e4, spd: b.spd * spd, blockRate: 0, skills: [{ id: 10008, rank: 6 }], cell: cells ? cells[i] : undefined }));
   const P = prepare({ mode: 'pve', roundCap: rounds, pvEst: est, mobCoef: mc, teams: [party, [{ kind: 'mob', uid: 'm', key: m.k, level: L, sr: m.sr, count: n, cell: [10, 11] }]] });
   const r = simulate(P, seed, true);
   return { P, r, m, ev: r.events, mob: P.units.find((u) => u.kind === 'mob' && !u.sum), U: P.units };
@@ -82,7 +82,7 @@ const stOn = (f, k, pred = () => true) => f.ev.filter((e) => e.e === 'st' && e.o
   const acted = f.ev.some((e) => e.e === 'hit' && f.U[e.a].sum && f.U[e.a].team === 1 && e.d > 0);
   const faded = f.ev.some((e) => e.e === 'die' && f.U[e.u].sum && e.fade);
   ok(sp.length >= 2 && sp.every((e) => f.U[e.u].name === '물고기 병사') && acted && faded, `Fishling Summon: ${sp.length} Fishlings, they attack and fade`);
-  const b = heroBase(80), P = prepare({ mode: 'pve', roundCap: 30, teams: [[{ kind: 'hero', uid: 'k', cls: 'Zhanshi', level: 80, atk: b.atk * 400, def: b.def * 50, hp: b.hp * 1e4, spd: b.spd * 0.5, skills: [{ id: 10008, rank: 6 }], cell: [10, 9] }], [{ kind: 'mob', uid: 'u', key: mobOf('Umibozu').k, level: 80, count: 1, cell: [10, 11] }]] });
+  const b = heroBase(80), P = prepare({ mode: 'pve', roundCap: 30, teams: [[{ kind: 'hero', uid: 'k', cls: 'Zhanshi', level: 80, atk: b.atk * 400, def: b.def * 50, hp: b.hp * 1e4, spd: b.spd * 2, skills: [{ id: 10008, rank: 6 }, { id: 10000, rank: 6 }], cell: [10, 9] }], [{ kind: 'mob', uid: 'u', key: mobOf('Umibozu').k, level: 80, count: 1, cell: [10, 11] }]] });
   let won = 0; for (let s = 1; s <= 10; s++) if (simulate(P, s, false).winner === 0) won++;
   ok(won === 10, 'killing the summoner wins with its Fishlings still standing');
   const g = fight('Nine-Tailed Fox', { rounds: 30, cells: [[10, 9], [11, 9]] });
@@ -101,33 +101,44 @@ const stOn = (f, k, pred = () => true) => f.ev.filter((e) => e.e === 'st' && e.o
   ok(webHits > 0, `Hunter's Trap: a web strikes the enemy on it (${webHits} times, ${imm} immobilized)`);
   const r = fight('Fire Rat', { cells: [[10, 9], [11, 9]] });
   ok(r.ev.some((e) => e.e === 'trap' && e.on && e.burn && e.team === 1) && r.ev.some((e) => e.e === 'cast' && e.n === '작열' && r.U[e.u].team === 1), 'Wildfire: burning cells around the rat, they burn the enemy');
-  const s = fight('Walrus First Mate', { cells: [[10, 9], [11, 9]], atk: 0.05 });
+  const s = fight('Walrus First Mate', { cells: [[10, 9], [11, 9]], atk: 0.05, spd: 1.6 });
   const seas = s.ev.filter((e) => e.e === 'cast' && e.n === '유령 바다');
   const anchored = s.ev.filter((e) => e.e === 'st' && e.on && e.k === 'immob' && s.U[e.t].team === 0 && e.d === 0).length;
   ok(seas.length > 0 && anchored > 0, `Perpetual Stillwater: ${seas.length} strikes at turn start, ${anchored} Ghost Anchors for that turn`);
 }
-// 8) estimates off: estimated skills leave the monster, the counter states stay
+// 8) estimates off: a skill with a real number (js/mobkits.js) stays, one that is only estimated leaves the monster
 {
-  const on = fight('Beetle Samurai').mob.skills.map((k) => k.s.en), off = fight('Beetle Samurai', { est: false }).mob.skills.map((k) => k.s.en);
-  const geo = fight('Cyclopean Geocrusher', { est: false }).mob.skills.map((k) => k.s.en);
-  ok(on.includes('Defensive Stance') && !off.includes('Defensive Stance') && geo.includes('Momentum Backlash'), 'estimates off: Defensive Stance is dropped, Momentum Backlash stays');
+  const kit = (en, est) => fight(en, { est }).mob.skills.map((k) => k.s.en);
+  ok(kit('Beetle Samurai', false).includes('Defensive Stance') && kit('Cyclopean Geocrusher', false).includes('Momentum Backlash'), 'estimates off: Defensive Stance and Momentum Backlash stay (the game data has their numbers)');
 }
-// 9) assumed coefficients (mobHitCoef, from the boss kits): one hit 100%, each hit of a multi-hit skill 60%, a fixed combo
-//    at most 200% in all, random strikes 60% each; the 「몹 스킬 계수」 setting scales them all
+// 9) the game's own numbers: coefficient a hit, cooldown and opening cooldown from js/mobkits.js; the 「몹 스킬 계수」
+//    setting scales them; the assumed 100% / 60% (mobHitCoef) stay for the few monsters the data does not have
 {
-  const co = (en, sk, mc) => { const f = fight(en, mc ? { mc } : {}); const k = f.mob.skills.find((x) => x.s.en === sk); return k ? +k.n.coef.toFixed(4) : null; };
-  ok(co('Quadhorn Goat', 'Stone Hammer') === 1 && co('Quadhorn Goat', 'Bash') === 0.6, 'Quadhorn Goat: Stone Hammer (1 hit) 100%, Bash (2 hits) 60% a hit');
-  ok(co('Swordlion', 'Sword Formation (Twin Blades Starter)') === +(2 / 7).toFixed(4), 'Swordlion Sword Formation (7 hits): 200% / 7 a hit');
-  ok(co('Cyclopean Geocrusher', 'Total Purge') === 0.6, 'Cyclopean Geocrusher Total Purge (14 random strikes): 60% a strike');
-  ok(co('Quadhorn Goat', 'Bash', 1.5) === 0.9 && mobHitCoef({ hits: 1 }, 1.5) === 1.5 && mobHitCoef({ hits: 5 }) === 0.4, 'the 「몹 스킬 계수」 setting scales the assumed coefficients');
-  // the coefficient reaches the damage: Bash's normal hits are 60% of Stone Hammer's on the same hero (both Physical, single target)
-  const f = fight('Quadhorn Goat', { rounds: 30, heroes: 1, cells: [[10, 9]] });
-  // both show as 「물리 공격」 in the log: a cast with one hit event is Stone Hammer, with two Bash
-  const per = { 'Stone Hammer': [], Bash: [] }, groups = []; let g = null;
+  const sk = (en, name, mc) => fight(en, mc ? { mc } : {}).mob.skills.find((x) => x.s.en === name);
+  let n = 0, off = 0, cdOff = 0; const skip = [];
+  for (const m of ALL_MOBS) {
+    if (m.kit || m.fixed) continue; const R = mobReal(m.k); if (!R) { if (!m.raid) skip.push(m.en); continue; }
+    const P = prepare({ mode: 'pve', roundCap: 1, mobCoef: 1, pvEst: true, teams: [[{ kind: 'hero', uid: 'h', cls: 'Zhanshi', level: 60, atk: 1, def: 1, hp: 1, spd: 1, skills: [] }], [{ kind: 'mob', uid: 'm', key: m.k, level: m.lv || 60, sr: m.sr, count: 1 }]] });
+    for (const k of P.units.find((u) => u.kind === 'mob' && !u.sum).skills) { const r = R[k.s.en]; if (!r) continue; n++; if (Math.abs(k.n.coef - r[0]) > 1e-9) off++; if (k.cd !== r[1] || k.init !== (r[2] || k.s.starter ? 0 : r[1] + 1)) cdOff++; }
+  }
+  ok(n > 300 && !off && !cdOff, `${n} skills carry the game's coefficient (${off} off), cooldown and opening cooldown (${cdOff} off)`);
+  ok(skip.length <= 10, `monsters without game numbers: ${[...new Set(skip)].join(', ') || 'none'}`);
+  const a = sk('Quadhorn Goat', 'Bash'), b2 = sk('Quadhorn Goat', 'Bash', 1.5), R = mobReal(mobOf('Quadhorn Goat').k);
+  ok(R && R.Bash[0] < 0.6 && a.n.coef === R.Bash[0] && Math.abs(b2.n.coef - a.n.coef * 1.5) < 1e-9, `Quadhorn Goat Bash ${(100 * a.n.coef).toFixed(1)}% a hit, ×1.5 with the setting at 150%`);
+  ok(mobHitCoef({ hits: 1 }, 1.5) === 1.5 && mobHitCoef({ hits: 5 }) === 0.4 && mobSkillCoef('none|0', { en: 'x', hits: 2 }) === 0.6, 'a monster the data lacks keeps the assumed coefficients');
+  // the coefficients reach the damage: Bash against Stone Hammer on the same hero (both Physical, single target)
+  const f = fight('Quadhorn Goat', { rounds: 40, heroes: 1, cells: [[10, 9]] });
+  const per = { 1: [], 2: [] }, groups = []; let g = null;
   for (const e of f.ev) { if (e.e === 'cast') { g = f.U[e.u] === f.mob ? [] : null; if (g) groups.push(g); } else if (e.e === 'hit' && g && f.U[e.a] === f.mob) g.push(e); else if (e.e === 'turn') g = null; }
-  for (const h of groups) if (h.length === 1 || h.length === 2) for (const e of h) if (e.k === 0 && e.d > 0) per[h.length === 1 ? 'Stone Hammer' : 'Bash'].push(e.d);
-  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, r = avg(per.Bash) / avg(per['Stone Hammer']);
-  ok(per.Bash.length && per['Stone Hammer'].length && Math.abs(r - 0.6) < 0.02, `Bash hits for ${(r * 100).toFixed(1)}% of Stone Hammer (${per.Bash.length} / ${per['Stone Hammer'].length} hits)`);
+  for (const h of groups) if (per[h.length]) for (const e of h) if (e.k === 0 && e.d > 0) per[h.length].push(e.d);
+  const avg = (x) => x.reduce((p, y) => p + y, 0) / x.length, r = avg(per[2]) / avg(per[1]), want = R.Bash[0] / R['Stone Hammer'][0];
+  ok(per[1].length && per[2].length && Math.abs(r / want - 1) < 0.03, `Bash hits for ${(r * 100).toFixed(1)}% of Stone Hammer, ${(want * 100).toFixed(1)}% in the data (${per[2].length} / ${per[1].length} hits)`);
+}
+// 10) an ordinary monster casts every ready skill on its turn, in its own order (the source's simulator does the same)
+{
+  const f = fight('White Ape', { cells: [[10, 9], [11, 9]], rounds: 8 }); let best = 0, n = 0;
+  for (const e of f.ev) { if (e.e === 'turn') n = 0; else if (e.e === 'cast' && f.U[e.u] === f.mob) best = Math.max(best, ++n); }
+  ok(best === 2, `White Ape: up to ${best} skills in one turn`);
 }
 console.log(bad ? `FAILURES: ${bad}` : 'all monster skill tests passed');
 process.exit(bad ? 1 : 0);

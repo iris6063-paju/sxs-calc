@@ -35,7 +35,7 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
   const s = sk(10003);
   ok(s && s.multi && s.rep && s.rep.d === 0.25 && s.parts && s.parts.length === 4, 'Water Assault: multi, 25% repeat decay, 4 row configs');
   // (another ready skill after it: Water Assault is not the turn's last cast, so the caster walks the least instead of keeping away)
-  const P = prepare({ mode: 'pve', roundCap: 3, teams: [[hero('Fashi', [10003, 10000], { cell: [10, 9] })], [mob(boss, { cell: [10, 11] })]] });
+  const P = prepare({ mode: 'pve', roundCap: 3, teams: [[hero('Fashi', [10003, 10008], { cell: [10, 9], spd: b.spd * 50 })], [mob(boss, { cell: [10, 11] })]] }); // acts first; Slash brings it next to the boss, Water Assault follows
   const WA = s.ko;
   const r = simulate(P, 7, true), hits = castHits(r, P.units.findIndex((u) => u.kind === 'hero'), P.units.findIndex((u) => u.key === boss.k), WA);
   ok(hits.length === 2, `Water Assault hits a 2×2 boss ${hits.length}× (rows it touches), damages ${hits.join(' / ')}`);

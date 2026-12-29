@@ -6,6 +6,8 @@ import { KO_SKILL, KO_CLASS, KO_DESC, FLAT2, CHARMS, PETS, MOBS2, CURVES2, RPG, 
 import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
 import { PET_MAT, PET_SUPF } from './petmat.js';
 import { MOB_BASE } from './mobbase.js';
+import { MOB_REAL, MOB_FXR, MOB_PVR } from './mobkits.js';
+import { POWER } from './power.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -84,6 +86,31 @@ export function floorFoes(mapId, floor) {
   }
   return out;
 }
+/** the Power a Fantasia Ascent floor recommends (shown on the floor in the game), 0 when unknown */
+export const floorPower = (mapId, floor) => { const m = MAP.get(mapId); return (m && m.pw && m.pw[clamp(floor, 1, m.floors.length) - 1] * 1000) || 0; };
+/** A character's Power estimated from its stats screen (h: a setup's hero, advanced stats spread on it) and the ranks
+ *  of its equipped skills — within 6% (1.6% on average) of 47 real sheets around Lv180 (tools/build_power.mjs), and
+ *  10% over for one Gold-rank character checked. The number typed in from the game replaces it. */
+export function powerEst(h) {
+  const lv = clamp(Math.round(+h.level || 1), 1, POWER.B.length - 1), sr = POWER.promo[h.rank] ? h.rank : /^(Godtouched|Demigod)/.test(h.rank || '') ? 'Godtouched1_3' : subOfLevel(lv);
+  const t = POWER.promo[sr] || POWER.promo.Gold3, B = POWER.B[lv] + t[0], c = POWER.cur[t[1]], f = c[Math.min(lv, c.length - 1)];
+  const g = (k) => { const v = h[k]; return v != null && v !== '' && isFinite(+v) ? +v : HERO_DEFAULTS[k] || 0; }, sum = (...ks) => ks.reduce((s, k) => s + g(k), 0);
+  const EK = ['wind', 'water', 'fire', 'light', 'dark'];
+  const flat = 2.5 * sum('atk', 'def', 'mastery', 'phyMastery', 'res', 'phyRes', 'effHitV', 'effResV') + 0.5 * g('hp') + 3.125 * g('spd') + f * EK.reduce((s, e) => s + g('aff_' + e) + g('aeg_' + e), 0)
+    + 4.1667 * sum('critRateV', 'critResV', 'blockRateV', 'accV');
+  const pct = 0.625 * sum('critRate', 'critRes', 'blockRate', 'acc', 'pvpAdd', 'pvpRes', 'pveAdd', 'pveRes') + 0.416 * (Math.max(0, g('critDmg') - 50) + Math.max(0, g('blockEff') - 100)) + 1.25 * sum('dmgBoost', 'dmgRes') + 0.3125 * g('healBoost');
+  const rk = [...(h.skills || []), ...(h.charms || [])].filter((x) => x && x.rank && !x.custom).map((x) => +x.rank), r = rk.length ? rk.reduce((a, b) => a + b, 0) / rk.length : 0;
+  return Math.round(flat + (B * pct) / 100 + POWER.K * r * B);
+}
+/** The Power rule of a PvE stage: x = (Power − recommended) / recommended → [DMG dealt, DMG taken] multipliers of the
+ *  character. Bands from the game's settings; the client's hits followed them within 0.1% (purrwikimania.com, 7 saved
+ *  Bond Odyssey fights). Stages at Lv10 or lower have none. */
+export function powerGap(power, rec, stageLv = 100) {
+  if (!(power > 0 && rec > 0)) return [1, 1];
+  const row = POWER.supp.find(([lo, hi]) => stageLv >= lo && stageLv <= hi) || POWER.supp[POWER.supp.length - 1];
+  const at = (x) => { let b = null; for (const e of row[2]) if (x > e[0] && (!b || e[0] > b[0])) b = e; const v = b ? Math.min(1, b[1] * x + b[2]) : 0; return v > 0 ? 1 + v : 1 / (1 - v); };
+  const x = (power - rec) / rec; return [at(x), at(-x)];
+}
 export function mobStats(key, level, sr) {
   const mob = MOB.get(key);
   const cls = mob.map ? mapOf(mob, sr).cls[mob.pg] : (RPG[mob.pg] || {})[sr || mob.sr] ?? (RPG[mob.pg] || {})[mob.sr];
@@ -126,7 +153,7 @@ export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
    shown level: 숙련 III at Lv116 takes the Expert table's row 116 (Crit 31,431, mastery 38,685, affinity 7,252, Effect
    27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). The curves of the
    same data give the game's own Charm card (마력격류 LR ★3, 아크 Lv124: 25,495, shown as 25.4K, 2026-12-29). Weak check:
-   파주시, 숙련 III Lv116, 14.3% with 마력격류 r15 shows 69% in the game; 14.3 + 20 + (5,690 + 5,230) ÷ 31,431 = 69.0%, but
+   a 숙련 III character, 14.3% with 마력격류 r15 shows 69% in the game; 14.3 + 20 + (5,690 + 5,230) ÷ 31,431 = 69.0%, but
    where the player read 5,690 is unknown (the stats window has no "+" numbers, no 마력격류 rank or level gives it). Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
 const BKEY = ['mas', 'aff', 'crit', 'eres'];
 const RB_COL = ['BaseElementMaster', 'BaseElementAdd', 'BaseCritRatePercentValue', 'BaseEffectRate', null, 'PlayerSkillDmgReduceScale', 'ProSkillDmgReduceScale', 'BaseKongFuMaster'];
@@ -223,6 +250,7 @@ function buildHero(d, opts) {
   // Damage(): the defender's rank divides the skill DMG it takes (no rank set: the lowest sub-rank of the level)
   u.sub = sr || subOfLevel(u.level); setSdr(u, sdrOf(u.sub, u.level));
   // the ranks of the equipped Techniques and Charms (Beauty of Balance II compares their average with the server's)
+  u.power = +d.power > 0 ? +d.power : powerEst(d); // for a stage's recommended Power
   u.skRanks = [...(d.skills || []), ...(d.charms || [])].filter((x) => x && !x.custom && x.id).map((x) => clamp(x.rank || 1, 1, 34));
   const vb = sr ? rankBaseAt(sr, u.level, 2) : LV.crit[l0] || 1, eb = sr ? rankBaseAt(sr, u.level, 3) : LV.eres[l0] || 1, num = (v) => (v != null && v !== '' ? +v || 0 : null);
   u.critRate += (num(d.critRateV) || 0) / vb; u.critRes += (num(d.critResV) || 0) / vb; u.blockRate += (num(d.blockRateV) || 0) / vb; u.acc += (num(d.accV) || 0) / vb;
@@ -448,7 +476,16 @@ function buildPet(d, owner, pvp) {
   }
   return u;
 }
-/** Ordinary monster skills have no published coefficient, so it is assumed from the 31 damage skills of the
+/** The real numbers of a monster's skills (js/mobkits.js, game data), or null when the data has no such monster. */
+export const mobReal = (key) => MOB_REAL[String(key).split('|')[0]] || null;
+/** Per-hit coefficient of a monster's damage skill: the game's, else the assumed one (mobHitCoef). */
+export const mobSkillCoef = (key, s, mc = 1) => { const R = mobReal(key), r = R && R[s.en]; return r ? r[0] * mc : mobHitCoef(s, mc); };
+/** What a monster's skill without direct damage does: the game's sizes in place of our estimates where known. */
+export const mobFxOf = (s) => { const r = s.id != null && MOB_FXR[s.id]; return r && r.fx ? { ...s.fx, ...r.fx } : s.fx; };
+export const mobFxReal = (s) => (s.id != null && MOB_FXR[s.id]) || null;
+/** A monster passive with the game's numbers in place of our estimates where known. */
+export const mobPvOf = (id) => (MOB_PV[id] ? (MOB_PVR[id] ? { ...MOB_PV[id], ...MOB_PVR[id], est: 0 } : MOB_PV[id]) : null);
+/** Monsters the data does not have keep an assumed coefficient, taken from the 31 damage skills of the
  * Hieromon / raid boss kits in the game data: a single hit 100% (their mean 101%); each hit of a multi-hit skill 60%
  * (their mean per hit 60%, median 55%). A fixed combo is capped at 200% in all (their total median 199%; their 6- and
  * 10-hit combos run 9–37% a hit), random strikes (scatter) are not (66–75% a strike). mc: the 「몹 스킬 계수」 setting. */
@@ -488,13 +525,17 @@ function buildMob(key, level, opts, sr, fix, uws) {
   // a self counter state (Momentum Backlash, Reflection Mask): a buff skill whose counter hits with the mob-skill coefficient;
   // other non-damage skills (tools/mobskills.mjs): 'mobfx', the estimated ones only while estimates are on; 'none' is not simulated
   else {
-    const est = opts.pvEst !== false;
-    u.skills = mob.sk.filter((s) => s.kind !== 'none' && (est || !s.est)).map((s, i) => {
-      const cd = i ? 2 : 0, init = i ? i + 1 : 0;
-      if (s.kind === 'counterSt') return { s: { ...s, kind: 'buff', ko: s.ko || s.en, buff: { st: 'counterSt', to: 'self', t: s.t || 1, next: s.next || 0 } }, n: { coef: mc, flat: 0 }, cd, init };
-      if (s.kind === 'mobfx') return { s: { ...s, ko: s.ko || s.en, pre: s.fx.pre ? 1 : 0 }, n: { coef: mc, flat: 0 }, cd, init: s.fx.open ? 0 : init };
+    // the game's coefficients and cooldowns (js/mobkits.js). Such a monster casts every ready skill on its turn, in its
+    // own order, like a boss; the opening cooldown is CD + 1 unless the skill is ready at battle start
+    const est = opts.pvEst !== false, real = mobReal(key);
+    if (real) u.multi = 1;
+    u.skills = mob.sk.filter((s) => s.kind !== 'none' && (est || !s.est || mobFxReal(s)) && !(real && s.tg && !real[s.en])).map((s, i) => {
+      const fr = real && mobFxReal(s), rr = real && s.tg ? real[s.en] : null;
+      const cd = rr ? rr[1] : fr ? fr.cd : i ? 2 : 0, init = rr ? (rr[2] ? 0 : cd + 1) : fr ? (fr.open ? 0 : cd + 1) : i ? i + 1 : 0, fc = mc * (fr && fr.c != null ? fr.c : 1);
+      if (s.kind === 'counterSt') return { s: { ...s, kind: 'buff', ko: s.ko || s.en, buff: { st: 'counterSt', to: 'self', t: s.t || 1, next: s.next || 0 } }, n: { coef: fc, flat: 0 }, cd, init };
+      if (s.kind === 'mobfx') return { s: { ...s, fx: mobFxOf(s), ko: s.ko || s.en, pre: s.fx.pre ? 1 : 0 }, n: { coef: fc, flat: 0 }, cd, init: s.fx.open ? 0 : init };
       // Swordlion: a stance's Starter skill is ready when the stance begins
-      return { s: { ...s, kind: 'dmg', ko: `${EL_KO[s.el] || ''} ${s.tg.t === 'S' ? '공격' : '광역 공격'}`.trim() }, n: { coef: mobHitCoef(s, mc), flat: 0 }, cd, init: s.starter ? 0 : init };
+      return { s: { ...s, kind: 'dmg', ko: `${EL_KO[s.el] || ''} ${s.tg.t === 'S' ? '공격' : '광역 공격'}`.trim() }, n: { coef: mobSkillCoef(key, s, mc), flat: 0 }, cd, init: s.starter ? 0 : init };
     });
     if (u.skills.some((k) => k.s.stance)) { u.stance = 'tb'; u.stFresh = 1; } // starts in Twin Blades (assumption)
   }
@@ -508,12 +549,12 @@ function compileMobPassives(u, mob, mc, est) {
   const mp = {}, ch = { procs: [], inflicts: [], hurt: [], block: [], dmgUp: [], dmgRed: [], shields: [] };
   let anyCh = false;
   for (const id of mob.pv) {
-    const p = MOB_PV[id];
+    const p = mobPvOf(id);
     if (!p || p.k === 'none' || (p.est && !est)) continue;
     switch (p.k) {
       case 'er': u.er = { ...(u.er || {}), ...p.er }; break;
-      case 'counter': ch.hurt.push({ p: p.p, el: p.el, by: 'atk', range: p.r, coef: p.c != null ? p.c : mc, flat: 0, aoe: p.aoe || 0, name: p.ko || p.en }); anyCh = true; break;
-      case 'venom': ch.procs.push({ on: 'hit', p: 1, el: p.el, ar: 0, opt: { eff: [{ k: 'dot', el: 'dark', p: p.p, t: p.t }] }, coef: mc, flat: 0 }); anyCh = true; break;
+      case 'counter': ch.hurt.push({ p: p.p, el: p.el, by: 'atk', range: p.r, coef: (p.c != null ? p.c : 1) * mc, flat: 0, aoe: p.aoe || 0, name: p.ko || p.en }); anyCh = true; break;
+      case 'venom': ch.procs.push({ on: 'hit', p: p.rate || 1, el: p.el, ar: 0, opt: { eff: [{ k: 'dot', el: 'dark', p: p.p, t: p.t }] }, coef: (p.c != null ? p.c : 1) * mc, flat: 0 }); anyCh = true; break;
       case 'dot': ch.inflicts.push({ p: p.p, e: { k: 'dot', el: p.el, t: p.t } }); anyCh = true; break;
       case 'move': u.move = p.v; break;
       default: (mp[p.k] = mp[p.k] || []).push({ ...p, name: p.ko });
@@ -625,7 +666,7 @@ export function prepare(setup) {
     for (let j = 0; j < fx.n * (fx.k === 'clone' ? 1 : 2); j++) {
       let p; try { p = buildMob(v.k, h.level, opts, h.sr0); } catch (e) { return; }
       p.sum = true; p.pet = true; p.team = h.team; p.x = -1; p.y = -1; p.out = true; p.ownerRef = h; p.sumSk = i; p.slot = j; p.nth = j; p.ref = `${h.ref}:${h.nth || 0}:m${i}:${j}`;
-      if (fx.k === 'clone') { p.name = k.s.ko; p.skills = []; p.move = 0; p.boom = { el: fx.el, r: fx.r }; p.mp = null; p.ch = null; }
+      if (fx.k === 'clone') { p.name = k.s.ko; p.skills = []; p.move = 0; p.boom = { el: fx.el, r: fx.r, c: k.n.coef }; p.mp = null; p.ch = null; }
       units.push(p);
     }
   });
@@ -637,6 +678,14 @@ export function prepare(setup) {
   for (const u of lead) u.spdS = u.rk ? speedScale(u.rk) : known.length ? Math.max(...known) : speedScale(rankGroup(subOfLevel(u.level)));
   for (const u of units) if (u.owner != null) u.spdS = u.kind === 'mob' && u.rk ? speedScale(u.rk) : units[u.owner].spdS;
   const pvp = setup.mode === 'pvp';
+  // the stage's recommended Power: each character by its own Power, its Fantomon and summons by their owner's
+  const rec = !pvp && +setup.recPower > 0 ? +setup.recPower : 0;
+  if (rec) {
+    const slv = Math.max(1, ...units.filter((u) => u.kind === 'mob').map((u) => Math.floor(u.level)));
+    for (const u of units) if (u.power > 0) u.pg = powerGap(u.power, rec, slv);
+    for (const u of units) if (u.petI != null && u.pg) units[u.petI].pg = u.pg;
+    for (const u of units) if (u.owner != null && units[u.owner].pg && u.kind !== 'mob') u.pg = units[u.owner].pg;
+  }
   // prank: the party's rank group for the PvE rank gap (null = same rank as each monster, no gap)
   // days: server age, for Beauty of Balance II's expected skill rank (purrwikimania.com's default 150)
   const days = setup.serverDays != null && setup.serverDays !== '' && isFinite(+setup.serverDays) ? Math.max(0, Math.round(+setup.serverDays)) : 150;
@@ -859,7 +908,9 @@ export function simulate(P, seed, log) {
     let f = g ? 1 + (ag > 20 ? 0.1 : 0.04 * Math.min(4, ag)) : 1;
     f = g > 0 ? f : g < 0 ? 1 / f : 1;
     // a character's own rank (stats screen) or the party rank picked in the settings; a monster's from its sub-rank
-    if (!P.pvp) { const ra = a.kind === 'mob' ? a.rk : a.rk || P.prank, rb = t.kind === 'mob' ? t.rk : t.rk || P.prank; if (ra && rb) f *= rankGap(ra, rb, a.demon || t.demon); }
+    if (!P.pvp) { const ra = a.kind === 'mob' ? a.rk : a.rk || P.prank, rb = t.kind === 'mob' ? t.rk : t.rk || P.prank; if (ra && rb) f *= rankGap(ra, rb, a.demon || t.demon);
+      // the stage's Power rule, off for a character whose rank is above the monster's
+      const h = a.kind === 'mob' ? t : a; if (h.pg && (a.kind === 'mob') !== (t.kind === 'mob') && !(ra && rb && RANK_ORDER.indexOf(h === a ? ra : rb) > RANK_ORDER.indexOf(h === a ? rb : ra))) f *= h === a ? h.pg[0] : h.pg[1]; }
     return f;
   }
 
@@ -956,7 +1007,7 @@ export function simulate(P, seed, log) {
     }
     if (mp.rejuv) { const r = mp.rejuv[0]; t.rjAcc = (t.rjAcc || 0) + hpDmg; while (t.rjAcc >= r.th * t.hpMax) { t.rjAcc -= r.th * t.hpMax; t.rjLeft = r.t; } }
     if (mp.selfDestruct && !t.sdDone && t.alive && t.hp / t.hpMax < mp.selfDestruct[0].th) {
-      const s = mp.selfDestruct[0]; t.sdDone = true; pvLabel(t, s.name); pvAoe(t, s.r, s.el, 1);
+      const s = mp.selfDestruct[0]; t.sdDone = true; pvLabel(t, s.name); pvAoe(t, s.r, s.el, 1, t.x, t.y, s.c != null ? s.c * (t.mc || 1) : null);
       if (t.alive) kill(t, null);
     }
   }
@@ -977,7 +1028,7 @@ export function simulate(P, seed, log) {
       t.pvMk = t.pvMk || {}; t.pvMk[m.name] = (t.pvMk[m.name] || 0) + 1;
       if (t.pvMk[m.name] >= m.n) { t.pvMk[m.name] = 0; if (m.r) pvAoe(a, m.r, m.el, 1, t.x, t.y); else hit(a, t, a.mc || 1, 0, m.el, { noProc: 1, noReact: 1 }); }
     }
-    if (mp.prey && kind === 2 && t.alive) hit(a, t, a.mc || 1, 0, mp.prey[0].el, { noProc: 1, noReact: 1 });
+    if (mp.prey && kind === 2 && t.alive) hit(a, t, (a.mc || 1) * (mp.prey[0].c != null ? mp.prey[0].c : 1), 0, mp.prey[0].el, { noProc: 1, noReact: 1 });
     if (mp.gather) {
       const g = mp.gather[0]; a.gN = (a.gN || 0) + 1;
       if (a.gN >= g.n) {
@@ -1059,6 +1110,8 @@ export function simulate(P, seed, log) {
     if (a.infN) boost += a.infN * a.mp.dualSurge[0].v;
     if (t.tideN) redX /= 1 + t.tideN * t.mp.dualSurge[0].v;
     if (t.strataN === 0 && t.strataV) redX *= 1 + t.strataV;
+    if (t.strataN > 0 && t.strataS) redX /= 1 + t.strataN * t.strataS; // Everstrata: each stack DMG RES …
+    if (a.strataN > 0 && a.strataS) redX *= 1 + a.strataN * a.strataS; // … and DMG dealt
     if (a.ch) {
       const c = a.ch;
       if (c.defIgnore) { let nb = 0; for (const s of a.st) if (s.buff) nb++; def = Math.max(0, def * (1 - Math.min(0.95, c.defIgnore + 0.1 * Math.min(3, nb))) - (c.defIgnoreF || 0)); }
@@ -1486,7 +1539,7 @@ export function simulate(P, seed, log) {
     B.castId++; u.casts++;
     if (u.mp) {
       const mp = u.mp;
-      if (mp.overload && !u.overOn && u.casts >= mp.overload[0].n) { const o = mp.overload[0]; u.overOn = 1; pvLabel(u, o.name); addStatus(u, { k: 'dmgUp', v: o.dmg, exp: 1e9, buff: true, nd: 1 }); addStatus(u, { k: 'defUp', v: -u.def * o.def, exp: 1e9, buff: true, nd: 1 }); }
+      if (mp.overload && !u.overOn && u.casts >= mp.overload[0].n) { const o = mp.overload[0]; u.overOn = 1; pvLabel(u, o.name); addStatus(u, o.atk ? { k: 'atkUp', v: u.atk * o.atk, exp: 1e9, buff: true, nd: 1 } : { k: 'dmgUp', v: o.dmg, exp: 1e9, buff: true, nd: 1 }); addStatus(u, { k: 'defUp', v: -u.def * o.def, exp: 1e9, buff: true, nd: 1 }); }
       if (mp.pierce && u.casts % mp.pierce[0].n === 0) u.pierceUntil = u.turnNo + mp.pierce[0].t;
     }
     if (pl.x !== u.x || pl.y !== u.y) moveTo(u, pl.x, pl.y, s.leap);
@@ -1641,7 +1694,7 @@ export function simulate(P, seed, log) {
     const near = U.filter((f) => f.alive && f.team !== p.team && dU(f, p.x, p.y) <= b.r); if (!near.length) return;
     B.castId++;
     if (ev) ev.push({ e: 'cast', u: p.id, n: `${p.name} 폭발`, el: b.el, tg: near.map((f) => f.id), ax: p.x, ay: p.y, sh: 'A', ar: b.r });
-    for (const f of near) if (!B.over) hit(p, f, (o && o.mc) || 1, 0, b.el, { noProc: 1, noReact: 1 });
+    for (const f of near) if (!B.over) hit(p, f, b.c != null ? b.c : (o && o.mc) || 1, 0, b.el, { noProc: 1, noReact: 1 });
   }
   function dismiss(p) {
     if (!p.alive) return;
@@ -1785,7 +1838,7 @@ export function simulate(P, seed, log) {
         return true;
       case 'shield': {
         const tg = group(); open(); label(tg.map((t) => t.id));
-        for (const t of tg) addShield(u, t, u.hpMax * fx.v, T || 2);
+        for (const t of tg) addShield(u, t, (fx.tv ? t : u).hpMax * fx.v, T || 2);
         return true;
       }
       case 'voidShield': { // Sorcery: Void: ATK up, and a share of the current HP turned into a shield
@@ -2301,8 +2354,11 @@ export function simulate(P, seed, log) {
       if (!locked) {
         u.pool = has(u, 'immob') ? 0 : u.move + u.moveAdd;
         let cast = 0, waiting = 0;
-        if (u.kind === 'mob' && !u.kit) {
-          // monsters: one skill a turn, specials first (assumption)
+        if (u.multi) {
+          // a monster with its real kit: every ready skill in its own order, like a boss
+          for (let i = 0; i < u.skills.length && u.alive && !B.over; i++) { const s = u.skills[i].s; if (u.cds[i] > 0 || !mobReady(u, s)) continue; if (tryCast(u, i)) { cast++; if (s.starter) u.stFresh = 0; } else if (s.kind === 'dmg') waiting = 1; }
+        } else if (u.kind === 'mob' && !u.kit) {
+          // a monster the data does not have: one skill a turn, specials first (assumption)
           for (let i = u.skills.length - 1; i >= 0 && !cast && !B.over; i--) if (u.cds[i] <= 0 && mobReady(u, u.skills[i].s)) { if (tryCast(u, i)) { cast = 1; if (u.skills[i].s.starter) u.stFresh = 0; } else waiting = 1; } // "Activate [Rage] to enable this skill"
         } else if (u.kit || u.sum) {
           // boss kit / summoned creature: every ready skill in its own order (as the recorded raids show), within its gate / state
@@ -2351,7 +2407,7 @@ export function simulate(P, seed, log) {
           const tg = foesOfT(u, u.x, u.y, s.r); if (!tg.length) continue;
           pvLabel(u, s.name);
           for (const f of tg) {
-            hit(u, f, u.mc || 1, 0, s.el, { noProc: 1, noReact: 1 });
+            hit(u, f, (u.mc || 1) * (s.c != null ? s.c : 1), 0, s.el, { noProc: 1, noReact: 1 });
             if (s.dispel && f.alive && rnd() < s.dispel) { const bi = f.st.map((x, i) => (x.buff && !x.nd ? i : -1)).filter((i) => i >= 0); if (bi.length) { removeStatus(f, bi[Math.floor(rnd() * bi.length)]); recalc(f); } }
           }
         }
@@ -2390,7 +2446,7 @@ export function simulate(P, seed, log) {
     if (u.mp) {
       const mp = u.mp;
       if (mp.drStk) { u.drN = mp.drStk[0].n; u.drV = mp.drStk[0].v; }
-      if (mp.strata) { u.strataN = mp.strata[0].n; u.strataV = mp.strata[0].vuln; }
+      if (mp.strata) { u.strataN = mp.strata[0].n; u.strataV = mp.strata[0].vuln; u.strataS = mp.strata[0].stk || 0; }
       if (mp.siphon) { u.sipN = mp.siphon[0].n; u.sipV = mp.siphon[0].v; }
       if (mp.cloud) { u.cloudN = mp.cloud[0].n; u.cloudV = mp.cloud[0].v; }
     }
