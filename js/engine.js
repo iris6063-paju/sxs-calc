@@ -185,7 +185,10 @@ export function skillNumbers(id, rank, level, sub) {
   if (s.bv) { o.bv = s.bv[q] / 100; o.bflat = s.bfm ? s.bfm[q] * A : 0; }
   return o;
 }
-function rankScale(level) { return level > 220 ? 1500 : level > 190 ? 150 : level > 160 ? 10 : 1; }
+/** SPD multiplier of a rank group in the action interval (game data): 1 up to 마스터. By rank, not by level: Season Levels
+ *  and high floors put an 아크 fighter past Lv200 (길드 토벌 73층: 아크 I at Lv202), and it still counts ×1 */
+const SPEED_SCALE = { Legend: 10, Angel: 150, Godtouched1: 1500, Godtouched2: 1500, Godtouched3: 1500, Demigod1: 1500, Demigod2: 1500, Demigod3: 1500 };
+export const speedScale = (rk) => SPEED_SCALE[rk] || 1;
 const skillReach = (s) => { const t = s.tg; if (!t) return 0; return (s.leap || 0) + (t.t === 'S' ? t.r : t.t === 'T' || t.t === 'TQ' ? t.r + t.ar : t.t === 'F' ? t.h : t.r || 0); };
 
 /* ───────── setup → prepared template ───────── */
@@ -615,6 +618,11 @@ export function prepare(setup) {
   });
   units.forEach((u, i) => { u.id = i; });
   for (const u of units) { if (u.ownerRef) { u.owner = u.ownerRef.id; delete u.ownerRef; } if (u.petRef) { u.petI = u.petRef.id; delete u.petRef; } }
+  // turn rate by rank. A character with no rank set counts as the same rank as the others on the field (the highest one,
+  // in PvE the monsters'); with no rank known at all, the rank its level suggests. Fantomons and summons go by their owner
+  const lead = units.filter((u) => u.owner == null), known = lead.filter((u) => u.rk).map((u) => speedScale(u.rk));
+  for (const u of lead) u.spdS = u.rk ? speedScale(u.rk) : known.length ? Math.max(...known) : speedScale(rankGroup(subOfLevel(u.level)));
+  for (const u of units) if (u.owner != null) u.spdS = u.kind === 'mob' && u.rk ? speedScale(u.rk) : units[u.owner].spdS;
   const pvp = setup.mode === 'pvp';
   // prank: the party's rank group for the PvE rank gap (null = same rank as each monster, no gap)
   // days: server age, for Beauty of Balance II's expected skill rank (purrwikimania.com's default 150)
@@ -702,7 +710,7 @@ export function simulate(P, seed, log) {
   const eAtk = (u) => Math.max(1, (u.ch && u.ch.atkSh && u.shield > 0 ? (u.atk * u.mAtk + u.aAtk) * (1 + u.ch.atkSh) + (u.ch.atkShF || 0) : u.atk * u.mAtk + u.aAtk) * (u.cloudN ? 1 + u.cloudN * u.cloudV : 1) * (u.mp ? mettleF(u) : 1));
   const eDef = (u) => Math.max(0, (u.def * u.mDef + u.aDef) * (u.mp ? mettleF(u) : 1));
   const eSpd = (u) => Math.max(1, (u.spd * u.mSpd + u.aSpd) * (u.mp ? mettleF(u) : 1)); // Mettle of Trial: ATK, DEF and SPD
-  const interval = (u) => 100000 / Math.sqrt(eSpd(u) * rankScale(u.level));
+  const interval = (u) => 100000 / Math.sqrt(eSpd(u) * (u.spdS || 1));
   const free = (x, y) => x >= 0 && y >= 0 && x < W && y < H && occ[y * W + x] < 0;
   /* unit footprints: large monsters stand on 2×2 or 3×3 cells */
   const fits = (u, x, y) => { for (const [dx, dy] of fpOf(u)) { const cx = x + dx, cy = y + dy; if (cx < 0 || cy < 0 || cx >= W || cy >= H) return false; const o = occ[cy * W + cx]; if (o >= 0 && o !== u.id) return false; } return true; };
@@ -1674,7 +1682,7 @@ export function simulate(P, seed, log) {
       sumStats(p, { hp: t.hpMax, atk: t.atk, def: t.def, spd: t.spd }, c, p.rkLv, u.level);
       for (const f of PCT) p[f] = t[f];
       for (const f of RAW) p[f] = t[f];
-      p.affEl = { ...(t.affEl || {}) }; p.aegisEl = { ...(t.aegisEl || {}) }; p.rk = t.rk; p.bMas = t.bMas; p.bAff = t.bAff; p.level = t.level; p.er = t.er || null;
+      p.affEl = { ...(t.affEl || {}) }; p.aegisEl = { ...(t.aegisEl || {}) }; p.rk = t.rk; p.bMas = t.bMas; p.bAff = t.bAff; p.level = t.level; p.spdS = t.spdS; p.er = t.er || null;
       p.link = t.id; p.linkV = c.link || 1;
       B.castId++; u.casts++; label([t.id]);
       spawnSummon(u, p, cell, sm);
