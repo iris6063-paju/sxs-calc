@@ -225,6 +225,20 @@ export function merge(lists) {
   const ord = new Map(STATS.map((s, i) => [s.key, i])); return [...by.values()].sort((a, b) => ord.get(a.key) - ord.get(b.key));
 }
 
+/** The 「캐릭터 속성」 window has two tabs: 종합 (the totals) and 세부 (the same stats split by where they come from).
+ *  @param lum (box) → brightness of the plate under a word; the open tab is the light one
+ *  @returns '종합' | '세부' | null (not that window, or the tabs are out of the picture) */
+export function openTab(words, lum) {
+  const find = (n) => words.filter((w) => sim(w.t.replace(/[^가-힣]/g, ''), n) >= 0.8);
+  for (const a of find('종합')) for (const b of find('세부')) {
+    const h = Math.max(a.y1 - a.y0, b.y1 - b.y0); if (Math.abs((a.y0 + a.y1) - (b.y0 + b.y1)) / 2 > h || b.x0 < a.x1) continue;
+    const d = lum(a) - lum(b); if (Math.abs(d) > 50) return d > 0 ? '종합' : '세부';
+  }
+  return null;
+}
+/** without the tabs in sight: three or more stats standing in several rows with different values are a list by source */
+export const bySource = (items) => items.filter((i) => i.check.includes('같은 이름이 여러 줄')).length >= 3;
+
 /** a row half hidden by the edge of the scrolling list: the first or last number, lower than every number between them */
 export function markCut(items) {
   const h = (i) => i.nbox.y1 - i.nbox.y0, y = (i) => (i.nbox.y0 + i.nbox.y1) / 2, ys = items.map(y), lo = Math.min(...ys), hi = Math.max(...ys), edge = (i) => y(i) < lo + h(i) / 2 || y(i) > hi - h(i) / 2;

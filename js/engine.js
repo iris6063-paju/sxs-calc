@@ -111,9 +111,9 @@ export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
    Block Rate, Accuracy and healing, 3 Effect Hit / RES, 5 / 6 PlayerSkill / ProSkillDmgReduceScale, 7 physical mastery).
    The game reads them from its per-level table of the rank family (lvdata RBL, purrwikimania rankbases.json) at the
    shown level: 숙련 III at Lv116 takes the Expert table's row 116 (Crit 31,431, mastery 38,685, affinity 7,252, Effect
-   27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). Check: 파주시, 숙련 III
-   Lv116, Crit Rate 14.3% + 5,690 with 마력격류 r15 (+20% + 5,230) shows 69% in the game: 14.3 + 20 + 10,920 ÷ 31,431 =
-   69.0%. Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
+   27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). Weak check:
+   파주시, 숙련 III Lv116, 14.3% with 마력격류 r15 shows 69% in the game; 14.3 + 20 + (5,690 + 5,230) ÷ 31,431 = 69.0%, but
+   where the player read 5,690 is unknown (the stats window has no "+" numbers, 2026-12-29) and 5,230 is computed. Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
 const BKEY = ['mas', 'aff', 'crit', 'eres'];
 const RB_COL = ['BaseElementMaster', 'BaseElementAdd', 'BaseCritRatePercentValue', 'BaseEffectRate', null, 'PlayerSkillDmgReduceScale', 'ProSkillDmgReduceScale', 'BaseKongFuMaster'];
 export function rankBaseAt(sr, level, i) {
@@ -197,8 +197,8 @@ function buildHero(d, opts) {
   u.atk = Math.max(1, +d.atk || 1); u.def = Math.max(0, +d.def || 0); u.hpMax = Math.max(1, +d.hp || 1); u.spd = Math.max(1, +d.spd || 1);
   for (const k of PCT) u[k] = (d[k] != null && d[k] !== '' ? +d[k] : HERO_DEFAULTS[k]) / 100;
   for (const k of RAW) u[k] = +d[k] || 0;
-  // the game's Character Stats screen: the character's own sub-rank (bases + rank gap), the flat number after the
-  // "+" sign of Crit Rate / Crit RES / Block Rate / Accuracy (worth value ÷ the rank's base), flat Crit DMG / Block
+  // the game's stats window (종합 tab) shows plain totals: the sum of its sources, Charms not among them (they are added
+  // by compileCharms). Optional beside them: the character's own sub-rank (bases + rank gap), a flat number beside Crit Rate / Crit RES / Block Rate / Accuracy (worth value ÷ the rank's base), flat Crit DMG / Block
   // Efficiency (added on a crit / removed on a block, scaled by the skill coefficient), flat Effect Hit / RES,
   // affinity and aegis per element (physical hits use their mean)
   const l0 = lvi(u.level), sr = d.rank && RANK_BASE && RANK_BASE[d.rank] ? d.rank : null;

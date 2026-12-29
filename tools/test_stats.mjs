@@ -33,12 +33,13 @@ const hits = (h, seed = 3) => { const P = prepare({ mode: 'pve', roundCap: 4, te
   ok(statBases(L, 'Saint1').eff === 112896 && statBases(L).eff > 0, 'Effect base: Master I 112,896, by level without a rank');
 }
 // the bases are the rank family's table at the shown level (purrwikimania rankbases.json): the game's stats screen for
-// 숙련 III at Lv116, Crit Rate 14.3% + 5,690 with 마력격류 rank 15 (+20% + 5,230), shows 69%: 14.3 + 20 + 10,920 ÷ 31,431
+// 숙련 III at Lv116, 14.3% with 마력격류 rank 15, shows 69%: 14.3 + 20 + (5,690 + 5,230) ÷ 31,431. 5,690 was typed by the player
+// (source unknown: the stats window has no "+" numbers) and 5,230 is computed, so this pins the arithmetic, not the game
 {
   ok(statBases(100, 'Silver3').val === 8927 && statBases(L, 'Gold3').val === 99040 && rankBaseAt('Gold1', 105, 2) === 58709 && rankBaseAt('Gold1', 110, 2) === 69975, 'the family table: the sub-rank base at its cap, its own row below it (Gold1 Lv105 58,709)');
   ok(statBases(116, 'Silver3').val === 31431 && rankBaseAt('Silver3', 116, 0) === 38685 && rankBaseAt('Silver3', 116, 6) === 2040, '숙련 III Lv116: Crit base 31,431, mastery 38,685, ProSkill 2,040');
   const fx = charmFixed(10554, 'CritRatePercentValue', 15, 'Silver3', 116);
-  ok(Math.abs(fx - 5230) < 1, `마력격류 r15 at 숙련 III Lv116: + ${fx.toFixed(1)} (game 5,230)`);
+  ok(Math.abs(fx - 5230) < 1, `마력격류 r15 at 숙련 III Lv116: + ${fx.toFixed(1)} (computed, not read in the game)`);
   const u = prepare({ mode: 'pve', roundCap: 2, teams: [[hero({ level: 116, rank: 'Silver3', critRate: 14.3, critRateV: 5690, charms: [{ id: 10554, rank: 15 }] })], [foe]] }).units[0];
   ok(Math.abs(u.critRate - 0.69) < 0.005, `숙련 III Lv116: 14.3% + 5,690 + 마력격류 20% = ${(u.critRate * 100).toFixed(1)}% (game 69%)`);
   // monsters: the game's per-level rows for their rank group (js/mobbase.js, boss stat rows), not the family table

@@ -473,7 +473,7 @@ function heroHtml(u) {
       <div class="sec"><span>판타몬</span></div>
       ${petBlock(u)}
       <details class="adv" ${Object.keys(u.adv).length ? 'open' : ''}><summary>고급 스탯 · 게임 능력치 화면 그대로 (비우면 기본값)</summary>
-        <div class="note" style="margin:6px 0">「%」 옆 칸은 능력치 화면에서 + 뒤에 붙는 수치입니다(예: 치명타율 30.5% + 12,000 → 30.5와 12000). 수치는 랭크 기준값으로 %로 바꿔 더합니다. 레벨이 랭크 상한을 넘으면 기준값도 레벨에 따라 커집니다.</div>
+        <div class="note" style="margin:6px 0">게임의 「캐릭터 속성」 창 → 「종합」 탭 값을 넣으세요. 종합 탭에는 비법 효과가 들어 있지 않고, 고른 비법의 효과(%와 + 수치)는 계산기가 따로 더합니다. 그래서 「+」 칸은 보통 비워 둡니다. 비법 카드의 + 수치를 여기에 적으면 두 번 더해집니다.</div>
         <div class="advpairs">${ADV_PAIRS.map(([k, label]) => `<label class="f"><span>${label} %</span><span class="pair"><input type="number" data-adv="${k}" value="${u.adv[k] ?? ''}" placeholder="${HERO_DEFAULTS[k]}"><b>+</b><input type="number" data-adv="${k}V" value="${u.adv[k + 'V'] ?? ''}" placeholder="0"></span></label>`).join('')}</div>
         <div class="grid3">${ADV_PCT.map(([k, label]) => `<label class="f"><span>${label} %</span><input type="number" data-adv="${k}" value="${u.adv[k] ?? ''}" placeholder="0"></label>`).join('')}${ADV_RAW.map(([k, label]) => `<label class="f"><span>${label}</span><input type="number" data-adv="${k}" value="${u.adv[k] ?? ''}" placeholder="0"></label>`).join('')}</div>
         <div class="advel"><span></span>${ADV_EL.map(([, ko]) => `<b>${ko}</b>`).join('')}<span>친화</span>${ADV_EL.map(([e]) => `<input type="number" data-adv="aff_${e}" value="${u.adv['aff_' + e] ?? ''}" placeholder="0">`).join('')}<span>가호</span>${ADV_EL.map(([e]) => `<input type="number" data-adv="aeg_${e}" value="${u.adv['aeg_' + e] ?? ''}" placeholder="0">`).join('')}</div>

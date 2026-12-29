@@ -1,6 +1,6 @@
 // Stats read from screenshots: the parser behind js/ocr.js (numbers, names, layouts, votes, background removal).
 //   node tools/test_ocr.mjs
-import { numbers, readValue, matchLabel, parse, vote, merge, markCut, settle, prep, isNum, sim } from '../js/ocrparse.js';
+import { numbers, readValue, matchLabel, parse, vote, merge, markCut, openTab, bySource, settle, prep, isNum, sim } from '../js/ocrparse.js';
 
 let n = 0, bad = 0;
 const eq = (name, a, b) => { n++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) { bad++; console.log(`✗ ${name}\n    got  ${x}\n    want ${y}`); } };
@@ -56,6 +56,12 @@ eq('대미지 seen as Latin letters', got(row(0, [0, 'PvP CHO|X| 저항'], [600,
   eq('a first row without a comma is not', markCut([mk('atk', 1, 0, 30), mk('def', 2, 60, 35), mk('hp', 3, 120, 35), mk('spd', 4, 180, 30), mk('res', 5, 240, 35), mk('acc', 6, 300, 35)]).some((i) => i.cut), false);
   eq('two rows of numbers are left alone', markCut([mk('atk', 1, 0, 30), mk('def', 2, 0, 30), mk('hp', 3, 0, 30), mk('spd', 4, 0, 30), mk('level', 5, 300, 30)]).some((i) => i.cut), false);
   eq('… and gives way to the whole row of the other capture', merge([a, [mk('res', 29800, 90, 30)]]).filter((i) => i.key === 'res').map((i) => [i.v, i.check]), [[29800, []]]); }
+
+// the window's two tabs: the open one has the light plate; 세부 splits every stat by its source
+{ const tabs = [...row(0, [200, '종합'], [600, '세부']), ...row(80, [0, '치명타율'], [600, '13.8%'])], lum = (open) => (b) => ((b.x0 < 400) === (open === '종합') ? 224 : 40);
+  eq('open tab by its brightness', [openTab(tabs, lum('종합')), openTab(tabs, lum('세부')), openTab(tabs, () => 224), openTab(row(80, [0, '치명타율'], [600, '13.8%']), () => 224)], ['종합', '세부', null, null]);
+  const src = (y, a, d, h) => [...row(y, [0, '공격'], [600, a]), ...row(y + 50, [0, '방어'], [600, d]), ...row(y + 100, [0, '생명'], [600, h])];
+  eq('without the tabs, stats listed source by source are recognised', [bySource(parse([...src(0, '16.5K', '16.4K', '82.9K'), ...src(200, '18.4K', '13.7K', '71.4K')]).items), bySource(parse(src(0, '421K', '311K', '1.62M')).items)], [true, false]); }
 
 // several readings
 const it = (v, plus = null, check = [], conf = 90) => ({ key: 'critRate', v, plus, check, conf, text: '' });

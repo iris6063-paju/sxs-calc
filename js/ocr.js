@@ -1,6 +1,6 @@
 // 캡처로 능력치 입력: reads the game's stats screen from screenshots, inside this browser (nothing is uploaded).
 // tesseract.js (vendor/tesseract, about 8 MB) is fetched only when the first picture is added.
-import { prep, parse, vote, merge, settle, markCut, readValue, STATS, STAT } from './ocrparse.js';
+import { prep, parse, vote, merge, settle, markCut, openTab, bySource, readValue, STATS, STAT } from './ocrparse.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +18,14 @@ function engine() {
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
 const wordsOf = (d) => (d.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words.map((w) => ({ t: w.text, c: w.confidence, ...w.bbox })))));
 
-/** one capture → { src (the scaled picture), items, rest } */
+/** the plate under a word: the most common shade in its box, letters being the lesser part */
+function plate(g, b) {
+  const x = Math.max(0, Math.round(b.x0) - 6), y = Math.max(0, Math.round(b.y0) - 6), d = g.getImageData(x, y, Math.round(b.x1 - b.x0) + 12, Math.round(b.y1 - b.y0) + 12).data, n = new Uint32Array(16);
+  for (let p = 0; p < d.length; p += 4) n[(d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 12]++;
+  return n.indexOf(Math.max(...n)) * 16 + 8;
+}
+
+/** one capture → { src (the scaled picture), items, rest, split (the 세부 tab: nothing is taken from it) } */
 export async function readShot(blob, say = () => {}) {
   const bmp = await createImageBitmap(blob); say('글자 인식 엔진을 준비하는 중… (처음 한 번만 약 8MB를 내려받습니다)', 0.05);
   onLoad = (m) => { if (/load|init/.test(m.status || '')) say(`글자 인식 엔진을 준비하는 중… ${Math.round((m.progress || 0) * 100)}%`, 0.05 + 0.25 * (m.progress || 0)); };
@@ -31,7 +38,9 @@ export async function readShot(blob, say = () => {}) {
   for (const [i, psm] of ['11', '6', '4'].entries()) { // three ways of splitting the page into lines, then a vote
     say(`글자를 읽는 중… ${i + 1}/3`, 0.32 + i * 0.13);
     await w.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', tessedit_char_whitelist: '' });
-    const r = parse(wordsOf((await w.recognize(clean, {}, { blocks: true })).data)); lists.push(r.items); spare.push(...r.rest);
+    const words = wordsOf((await w.recognize(clean, {}, { blocks: true })).data), r = parse(words), tab = openTab(words, (b) => plate(g, b));
+    if (tab === '세부' || (!tab && bySource(r.items))) return { src, items: [], rest: [], split: true };
+    lists.push(r.items); spare.push(...r.rest);
   }
   const items = vote(lists);
   // second look at every number on its own, with digits only; two equal readings are trusted
@@ -90,7 +99,7 @@ function add(files) {
       if (id !== run) return; const n = shots.length + 1;
       try {
         const s = await readShot(f, (t, p) => { if (id === run) say(`${n}번째 캡처 · ${t}`, p); }); if (id !== run) return;
-        shots.push(s); collect(); if (!s.items.length) host.toast('능력치를 찾지 못했습니다. 능력치 화면이 크게 보이게 캡처해 주세요');
+        shots.push(s); collect(); if (!s.items.length && !s.split) host.toast('능력치를 찾지 못했습니다. 능력치 화면이 크게 보이게 캡처해 주세요');
       } catch (e) { console.error(e); if (id === run) host.toast('캡처를 읽지 못했습니다: ' + (e.message || e).toString().slice(0, 60)); }
       if (id !== run) return; busy--; if (!busy) say(''); render();
     });
@@ -117,9 +126,10 @@ function render() {
       <span class="ocr-val"><input type="number" step="any" data-r="${i}" data-k="v" value="${r.v ?? ''}" aria-label="값">${pct ? '<b>%</b>' : ''}${pair ? `<b>+</b><input type="number" step="any" data-r="${i}" data-k="plus" value="${r.plus ?? ''}" aria-label="+ 수치">` : ''}</span>
       <span class="ocr-flag">${esc(flag)}</span></div>`;
   };
-  const miss = shots.length ? STATS.filter((s) => !rows.some((r) => r.key === s.key)) : [];
+  const miss = shots.some((s) => !s.split) ? STATS.filter((s) => !rows.some((r) => r.key === s.key)) : [];
   const pairs = known.filter((r) => r.key && STAT.get(r.key).kind === 'pair'), sum = pairs.length && pairs.every((r) => r.plus == null);
-  el.innerHTML = known.map(html).join('') + (sum ? '<div class="ocr-miss">「% + 수치」의 + 부분이 없는 화면(「종합」 탭)입니다. 넣으면 이 항목들의 + 칸은 비워집니다.</div>' : '') + (free.length ? `<details class="ocr-free"><summary>이름을 알아보지 못한 줄 ${free.length}개 · 쓰려면 능력치를 골라 주세요</summary>${free.map(html).join('')}</details>` : '')
+  const split = shots.map((s, i) => (s.split ? i + 1 : 0)).filter(Boolean);
+  el.innerHTML = (split.length ? `<div class="ocr-miss bad">${split.join(', ')}번째 캡처는 능력치가 출처별로 나뉜 화면(「세부」 탭 등)이라 넣지 않았습니다.${split.length === shots.length ? ' 「종합」 탭을 캡처해 주세요.' : ''}</div>` : '') + known.map(html).join('') + (sum ? '<div class="ocr-miss">「종합」 탭에는 + 수치가 없어, 넣으면 이 항목들의 + 칸은 비워집니다.</div>' : '') + (free.length ? `<details class="ocr-free"><summary>이름을 알아보지 못한 줄 ${free.length}개 · 쓰려면 능력치를 골라 주세요</summary>${free.map(html).join('')}</details>` : '')
     + (miss.length && !busy ? `<div class="ocr-miss">캡처에 없는 항목(지금 값 그대로 둡니다): ${miss.map((s) => s.ko).join(', ')}</div>` : '');
   for (const c of el.querySelectorAll('[data-crop]')) { // the piece of the capture the value came from
     const r = rows[+c.dataset.crop], s = shots[r.shot].src, b = r.box, pad = (b.y1 - b.y0) * 0.35, w = b.x1 - b.x0 + pad * 2, h = b.y1 - b.y0 + pad * 2, k = Math.min(2, 560 / w, 60 / h);

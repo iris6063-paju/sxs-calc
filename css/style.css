@@ -353,6 +353,7 @@ details.adv summary { cursor: pointer; font-size: 12px; font-weight: 800; color:
 .ocr-val { display: flex; align-items: center; gap: 5px; } .ocr-val b { color: var(--muted); font-weight: 700; }
 .ocr-flag { font-size: 11.5px; color: var(--muted); line-height: 1.35; } .ocr-row.warn .ocr-flag { color: #f0c05a; }
 .ocr-free summary { cursor: pointer; padding: 8px; font-size: 12.5px; color: var(--muted); }
+.ocr-miss.bad { color: var(--gold, #f0b429); }
 .ocr-miss { padding: 10px 8px 2px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 #ocrSum { font-style: normal; color: var(--text); }
 @media (max-width: 640px) { .ocr-row { grid-template-columns: 20px 1fr 1fr; } .ocr-row canvas { grid-column: 2 / -1; grid-row: 2; } .ocr-val { grid-column: 2 / -1; grid-row: 3; } }
