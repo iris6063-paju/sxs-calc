@@ -389,7 +389,7 @@ function addMob(key, def, sr, lv) {
 }
 const DUN_KO = { Auroradrasil: '이그드라실', 'Mecha Summit': '기신산', 'Ocean Palace Ruins': '해저 궁전 유적', 'Aquorigin Shrine': '물의 근원 신전', Hellhold: '지옥 요새', 'Demonseal Gorge': '봉마 협곡', "Warlord's Rest": '장군의 안식처', 'Cloudcrest Temple': '구름마루 사원', Bladeshire: '검의 고을', Celestship: '천상선' };
 const DIFF_KO = { Normal: '일반', Hard: '어려움', Nightmare: '악몽', Purgatory: '연옥', Abyss: '심연' };
-const roomKo = (t) => t.replace(/^(Apprentice|Elite|Expert|Champion|Master|Paragon|Saint|Godtouched11?) (\d+): (.+)$/, (_, r, n, name) => `${{ Apprentice: '견습', Elite: '정예', Expert: '숙련', Champion: '챔피언', Master: '마스터', Paragon: '패러곤', Saint: '세인트', Godtouched1: '에테리얼', Godtouched11: '에테리얼' }[r]} ${n} · ${KO_MOB2[name] || name}`).replace(/^F(\d+) - /, '$1층 · ').replace('Big Boss Room', '대형 보스 방').replace('Elite Monster Room', '정예 방').replace('Monster Room', '몬스터 방').replace('Boss Room', '보스 방').replace('Final Boss', '최종 보스').replace('Boss', '보스').replace(/^Floor (\d+)/, '$1층').replace(/^(Apprentice|Elite|Expert|Champion|Master) (\d+): (.+)$/, (_, r, n, name) => `${{ Apprentice: '견습', Elite: '정예', Expert: '숙련', Champion: '챔피언', Master: '마스터' }[r]} ${n} · ${KO_MOB2[name] || name}`);
+const roomKo = (t) => t.replace(/^(Apprentice|Elite|Expert|Champion|Master|Paragon|Saint|Godtouched11?) (\d+): (.+)$/, (_, r, n, name) => `${{ Apprentice: '견습', Elite: '정예', Expert: '숙련', Champion: '아크', Master: '마스터', Paragon: '패러곤', Saint: '세인트', Godtouched1: '에테리얼', Godtouched11: '에테리얼' }[r]} ${n} · ${KO_MOB2[name] || name}`).replace(/^F(\d+) - /, '$1층 · ').replace('Big Boss Room', '대형 보스 방').replace('Elite Monster Room', '정예 방').replace('Monster Room', '몬스터 방').replace('Boss Room', '보스 방').replace('Final Boss', '최종 보스').replace('Boss', '보스').replace(/^Floor (\d+)/, '$1층').replace(/^(Apprentice|Elite|Expert|Champion|Master) (\d+): (.+)$/, (_, r, n, name) => `${{ Apprentice: '견습', Elite: '정예', Expert: '숙련', Champion: '아크', Master: '마스터' }[r]} ${n} · ${KO_MOB2[name] || name}`);
 const SR_OK = /^(Norank|Blackiron|Bronze|Silver|Gold)/;
 const ENC = [];
 // exact = ship precomputed per-unit stats (every floor/tier, no curve needed); otherwise only fights our shipped curves cover
@@ -434,7 +434,7 @@ function addGroup(modeId, gid, file, ko, en, exact) {
 for (const m of eidx.modes) {
   if (m.id === 'dungeons') for (const g of m.groups) { const [nm, df] = g.name.split(' · '); if (DUN_KO[nm]) addGroup('dungeon', g.id, g.file, `${DUN_KO[nm]} · ${DIFF_KO[df] || df}`, g.name); }
   if (m.id === 'conquest') for (const g of m.groups) addGroup('conquest', g.id, g.file, '길드 토벌', g.name, true);
-  if (m.id === 'crucible') for (const g of m.groups) addGroup('crucible', g.id, g.file, { Apprentice: '견습', Elite: '정예', Expert: '숙련', Champion: '챔피언', Master: '마스터', Paragon: '패러곤', Saint: '세인트', Godtouched11: '에테리얼' }[g.name] || g.name, g.name, true);
+  if (m.id === 'crucible') for (const g of m.groups) addGroup('crucible', g.id, g.file, { Apprentice: '견습', Elite: '정예', Expert: '숙련', Champion: '아크', Master: '마스터', Paragon: '패러곤', Saint: '세인트', Godtouched11: '에테리얼' }[g.name] || g.name, g.name, true);
 }
 // Chaos Invasion raid: the Chaos Tyrant (5×5) at the ranks / levels the server can give it; exact stats per fight
 if (have.has('chaos_ci.json')) {

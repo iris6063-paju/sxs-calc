@@ -27,7 +27,7 @@ const ADV_EL = [['wind', '바람'], ['water', '물'], ['fire', '불'], ['light',
 const ADV_KEYS = new Set([...ADV_PAIRS.flatMap(([k]) => [k, k + 'V']), ...ADV_PCT.map(([k]) => k), ...ADV_RAW.map(([k]) => k), ...ADV_EL.flatMap(([e]) => ['aff_' + e, 'aeg_' + e]), 'dodge']);
 // sub-ranks as the game names them (Korean client)
 const SUBRANK_KO = (k) => {
-  const g = { Norank: '랭크 없음', Blackiron: '견습', Bronze: '정예', Silver: '숙련', Gold: '챔피언', Saint: '마스터', Legend: '패러곤', Angel: '세인트' }, R = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
+  const g = { Norank: '랭크 없음', Blackiron: '견습', Bronze: '정예', Silver: '숙련', Gold: '아크', Saint: '마스터', Legend: '패러곤', Angel: '세인트' }, R = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
   let m; if (k === 'Norank') return g.Norank;
   if ((m = /^(Godtouched|Demigod)(\d)_(\d)$/.exec(k))) return `${m[1] === 'Godtouched' ? '에테리얼' : '어센던트'} ${R[(+m[2] - 1) * 3 + +m[3] - 1]}`;
   m = /^([A-Za-z]+)(\d)$/.exec(k); return m ? `${g[m[1]] || m[1]} ${R[+m[2] - 1]}` : k;
@@ -464,7 +464,7 @@ function heroHtml(u) {
         <label class="f"><span>직업</span><select data-f="cls" data-val="${u.cls}">${CLS_OPTS}</select></label>
       </div>
       ${turnStrip(u.cls)}
-      <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 챔피언 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button><button class="btn ocr-btn" data-act="ocr" title="게임의 능력치 화면 캡처를 읽어 자동으로 채웁니다">📷 캡처로 입력</button></div>
+      <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 아크 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button><button class="btn ocr-btn" data-act="ocr" title="게임의 능력치 화면 캡처를 읽어 자동으로 채웁니다">📷 캡처로 입력</button></div>
       <div class="grid4">${fld('공격', 'atk', u.atk, 'min="1"', 'big atk')}${fld('방어', 'def', u.def, 'min="0"', 'big def')}${fld('생명', 'hp', u.hp, 'min="1"', 'big hp')}${fld('속도', 'spd', u.spd, 'min="1"', 'big spd')}</div>
       <div class="sec"><span>전투 스킬 · 위에서부터 순서대로 사용</span><span class="hint">품질</span></div>
       ${[0, 1, 2, 3].map((i) => skillBlock(u, i)).join('')}

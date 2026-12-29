@@ -375,7 +375,7 @@ const MAP_DEF = [
   ['fa1', 'fantasia_fa1.json', '달안개 숲', 'Moonveil Woods', 'Blackiron1', '견습 I'],
   ['fa2', 'fantasia_fa2.json', '수수께끼 심연', 'Enigma Abyss', 'Bronze1', '정예 I'],
   ['fa3', 'fantasia_fa3.json', '구름용 소용돌이', 'Kumoryu Vortex', 'Silver1', '숙련 I'],
-  ['fa4', 'fantasia_fa4.json', '봉마탑', 'Demonbind Tower', 'Gold1', '챔피언 I'],
+  ['fa4', 'fantasia_fa4.json', '봉마탑', 'Demonbind Tower', 'Gold1', '아크 I'],
 ];
 const curveFiles = { 0: J('curve_0.json'), 1: J('curve_1.json'), 2: J('curve_2.json'), st: J('curve_st.json') };
 const CURVES = {};

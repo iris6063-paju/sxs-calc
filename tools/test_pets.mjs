@@ -104,13 +104,13 @@ for (const [en, kind] of [['Armopi', 'shield'], ['Luminarch Steed', 'buff']]) {
   ok(SKILLS.filter((s) => s.pc).map((s) => s.id).sort().join() === '10060,10066,10077,10086,10092,10108', 'pc on Void Blessing, Valor Surge, Spirit Aegis, Gale Dance, Formation Breaker, Sanctified Soul');
   ok(spawns >= 3 && onOwner > 0 && onPet === 0, `Formation Breaker skips the materialized 핌핌 (owner ${onOwner}, Fantomon ${onPet}, ${spawns} materializations)`);
 }
-// 6d) in PvP a Fantomon fights at most at its owner's rank cap (rank petLevel: 챔피언 III 130); PvE keeps the level
+// 6d) in PvP a Fantomon fights at most at its owner's rank cap (rank petLevel: 아크 III 130); PvE keeps the level
 {
   const owner = { ...hero(null), cls: 'Dunjiashi', level: 150, rank: 'Gold3', atk: 432998, def: 371000, hp: 2130000, spd: 310000 };
   const pim = { id: pid('Aegiswing'), rank: 6, adult: true, atk: 19800, def: 19100, hp: 84300, spd: 15200 };
   const mk = (mode, level) => prepare({ mode, roundCap: 3, teams: [[{ ...owner, level, pet: pim }], [mode === 'pvp' ? { ...owner, uid: 'h2', level, pet: pim } : foe()]] }).units.find((u) => u.kind === 'pet');
   const pv = mk('pvp', 150), pe = mk('pve', 150), at130 = mk('pve', 130);
-  ok(pv.level === 130 && pe.level === 150 && pv.matSt.spd === at130.matSt.spd && pv.matSt.spd < pe.matSt.spd, `Lv150 챔피언 III: Fantomon Lv${pv.level} in PvP (SPD ${pv.matSt.spd}), Lv${pe.level} in PvE (SPD ${pe.matSt.spd})`);
+  ok(pv.level === 130 && pe.level === 150 && pv.matSt.spd === at130.matSt.spd && pv.matSt.spd < pe.matSt.spd, `Lv150 아크 III: Fantomon Lv${pv.level} in PvP (SPD ${pv.matSt.spd}), Lv${pe.level} in PvE (SPD ${pe.matSt.spd})`);
 }
 // 7) 헥시티 adult fades after 3 turns with a burst
 {

@@ -45,7 +45,7 @@ const PRE_AI = new Set([10049, 10060, 10066, 10086]); // 싸움 걸기, 허공�
 const EL_KO = { phy: '물리', wind: '바람', water: '물', fire: '불', light: '빛', dark: '어둠', chaos: '혼돈' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lvi = (l) => clamp(Math.floor(l), 1, MAXLV);
-/* a level past the LV / FLAT tables (Season Levels: 챔피언 III runs to Lv280, the last season to Lv410), for the
+/* a level past the LV / FLAT tables (Season Levels: 아크 III runs to Lv280, the last season to Lv410), for the
    per-family tables that carry their own end */
 export const HERO_MAXLV = 410;
 const lvx = (l) => clamp(Math.floor(l), 1, HERO_MAXLV);
@@ -112,7 +112,7 @@ export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
    The game reads them from its per-level table of the rank family (lvdata RBL, purrwikimania rankbases.json) at the
    shown level: 숙련 III at Lv116 takes the Expert table's row 116 (Crit 31,431, mastery 38,685, affinity 7,252, Effect
    27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). The curves of the
-   same data give the game's own Charm card (마력격류 LR ★3, 챔피언 Lv124: 25,495, shown as 25.4K, 2026-12-29). Weak check:
+   same data give the game's own Charm card (마력격류 LR ★3, 아크 Lv124: 25,495, shown as 25.4K, 2026-12-29). Weak check:
    파주시, 숙련 III Lv116, 14.3% with 마력격류 r15 shows 69% in the game; 14.3 + 20 + (5,690 + 5,230) ÷ 31,431 = 69.0%, but
    where the player read 5,690 is unknown (the stats window has no "+" numbers, no 마력격류 rank or level gives it). Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
 const BKEY = ['mas', 'aff', 'crit', 'eres'];
@@ -169,7 +169,7 @@ export function heroBase(level) {
   return { atk: LV.atk[l], def: LV.def[l], hp: LV.hp[l], spd: LV.spd[l] };
 }
 /** a Technique / Charm fixed part's level value (SkillFixedAttack1 of its group): the character's own sub-rank family
- *  (숙련 III at Lv116, group 1: 13,357), or the level's usual sub-rank when none is set (FLAT: 9,065 = 챔피언 II) */
+ *  (숙련 III at Lv116, group 1: 13,357), or the level's usual sub-rank when none is set (FLAT: 9,065 = 아크 II) */
 export const flatBase = (g, level, sub) => { const v = sub ? curveAt(g || 1, 'SkillFixedAttack1', sub, level) : null; return v != null ? v : (FLAT[g || 1] || FLAT[1])[lvi(level)] || 0; };
 export function skillNumbers(id, rank, level, sub) {
   const s = SK.get(id); if (!s) return null;
@@ -393,7 +393,7 @@ function matStats(h, pm, lv) {
   return o;
 }
 /** the level a Fantomon fights at: its owner's (not entered), and in PvP at most its owner's rank cap (the game's
- *  rank petLevel: 챔피언 III 130, so a Lv150 챔피언 III's Fantomon fights at 130 in PvP; purrwikimania team sim) */
+ *  rank petLevel: 아크 III 130, so a Lv150 아크 III's Fantomon fights at 130 in PvP; purrwikimania team sim) */
 export const petLevel = (owner, pvp) => { const cap = pvp && owner.sub && RANK_BASE && RANK_BASE[owner.sub] ? RANK_BASE[owner.sub][4] : 0; return cap && owner.level > cap ? cap : owner.level; };
 /** Fantomon: a dormant companion unit (support skill, and materialization for adults) */
 function buildPet(d, owner, pvp) {
@@ -460,7 +460,7 @@ function buildMob(key, level, opts, sr, fix, uws) {
     u.affEl = { ...e.aff, phy: mean(e.aff) }; u.aegisEl = { ...e.aeg, phy: mean(e.aeg) };
   }
   // the elemental formula divides by the side's own bases: a monster's come from its rank group's per-level rows
-  // (mobBaseAt: a 신수 시련 boss of 숙련 III at Lv130 takes 35,125 / 6,976, a Lv154 챔피언 I guild boss 216,349 / 9,595)
+  // (mobBaseAt: a 신수 시련 boss of 숙련 III at Lv130 takes 35,125 / 6,976, a Lv154 아크 I guild boss 216,349 / 9,595)
   const sub = mob.map ? MAP.get(mob.map).sr : sr || mob.sr;
   if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = mobBaseAt(sub, level, 0); u.bAff = mobBaseAt(sub, level, 1); }
   u.rk = rankGroup(sub); u.demon = !!mob.map; // Fantasia Ascent: the second rank table

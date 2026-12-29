@@ -7,5 +7,5 @@ export const RAID = {
   monster: 3803, key: '3803|5', ko: '혼돈의 폭군', sz: 5, move: 8, rounds: 25,
   pv: [15036, 15037, 15038, 15056],
   // rank groups the boss can come in (sub-ranks of one rank share its stats) and the levels offered
-  ranks: [['Gold1', '챔피언', [100, 110, 120, 130, 140]], ['Saint1', '마스터', [110, 120, 130, 140, 150, 160]], ['Legend1', '패러곤', [130, 140, 150, 160, 170]]],
+  ranks: [['Gold1', '아크', [100, 110, 120, 130, 140]], ['Saint1', '마스터', [110, 120, 130, 140, 150, 160]], ['Legend1', '패러곤', [130, 140, 150, 160, 170]]],
 };

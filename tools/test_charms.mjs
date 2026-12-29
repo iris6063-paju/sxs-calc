@@ -92,7 +92,7 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
 }
 // Rating stats from charms (mastery, affinity, Effect Hit) follow the level curve of the hero's sub-rank family at its
 // level (charmFixed: the game's rank multiplier × curve). 숙련 III (Silver3, cap Lv100) at Lv103 reads the Expert
-// family's curve at 103, 챔피언 I (Gold1) at Lv103 the Champion family's; Effect Hit is that number over the Effect base
+// family's curve at 103, 아크 I (Gold1) at Lv103 the Champion family's; Effect Hit is that number over the Effect base
 {
   const unit = (level, rank, charms) => prepare({ mode: 'pvp', roundCap: 5, teams: [[hero({ level, rank, skills: [{ id: 10034, rank: 6 }, { id: 10038, rank: 6 }], charms, cell: [10, 6] })], [hero({ level, rank, cell: [10, 14] })]] }).units[0];
   const near = (a, b, m = 1) => Math.abs(a - b) <= m;
@@ -105,7 +105,7 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
   }
   const ch = [{ id: 10604, rank: 10 }, { id: 10602, rank: 11 }, { id: 10559, rank: 10 }, { id: 10520, rank: 10 }];
   const at103 = unit(103, 'Silver3', ch), g103 = unit(103, 'Gold1', ch);
-  ok(g103.mastery > at103.mastery, `챔피언 I Lv103 reads its own family's larger curve (${g103.mastery} > ${at103.mastery})`);
+  ok(g103.mastery > at103.mastery, `아크 I Lv103 reads its own family's larger curve (${g103.mastery} > ${at103.mastery})`);
   ok(at103.mastery / at103.bMas < 1.5 && g103.mastery / g103.bMas < 1.5, `charm mastery stays a sane share of the rank base (${(at103.mastery / at103.bMas).toFixed(2)}, ${(g103.mastery / g103.bMas).toFixed(2)})`);
 }
 // Erosion from game data (2026-11-28): each source ticks with its own trigger skill (duel.json statuses → trig), one
