@@ -179,6 +179,7 @@ export const subOfLevel = (level) => SUBRANKS.find((k) => RANK_BASE[k][4] >= Mat
 /** a sub-rank's PlayerSkill / ProSkillDmgReduceScale (the defender's divisors in Damage()) */
 const sdrOf = (sub, level) => { const r = sub && RANK_BASE && RANK_BASE[sub]; return r && r.length > 6 ? (level != null ? [rankBaseAt(sub, level, 5), rankBaseAt(sub, level, 6)] : [r[5], r[6]]) : [0, 0]; };
 const setSdr = (u, sd) => { u.psdr = 1 + (sd[0] || 0) / 10000; u.prosdr = 1 + (sd[1] || 0) / 10000; };
+const sdrP = (a, t) => (a.kind === 'mob' ? 1 : t.psdr || 1), sdrQ = (a, t) => (a.kind === 'mob' ? 1 : t.prosdr || 1);
 const copySdr = (u, h) => { u.psdr = h.psdr || 1; u.prosdr = h.prosdr || 1; };
 export function heroBase(level) {
   const l = lvi(level);
@@ -1088,7 +1089,8 @@ export function simulate(P, seed, log) {
     if (em <= 0) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 5, hp: t.hp, sh: t.shield, el }); return 0; } // element immunity (비전)
     // Damage(): (ATK × coefficient (or a custom value) ÷ (1 + the defender's PlayerSkillDmgReduceScale) + flat) × ATK/(ATK+DEF),
     // the flat Crit DMG / Block Efficiency parts over the same scaler, and all of it ÷ (1 + its ProSkillDmgReduceScale)
-    const psdr = t.psdr || 1;
+    // a monster's hits do not take the defender's skill-DMG reduction pair (the game's Damage(): attacker not a monster)
+    const psdr = sdrP(a, t), prosdr = sdrQ(a, t);
     let d = ((o.base != null ? o.base : atk * coef) / psdr + flat) * (atk / (atk + def));
     d *= em;
     // PvE Bonus DMG (against a monster) / PvE DMG RES (from a monster): the character screen's MonsterDmgAdd/ReduceScale;
@@ -1104,13 +1106,13 @@ export function simulate(P, seed, log) {
     // the flat Block Efficiency / Crit DMG numbers of the stats screen join outside the DEF term, times the coefficient
     if (bc > 0 && rnd() < bc) { if (t.blockValV) d = Math.max(0.1 * d, d - t.blockValV * coef * mul / psdr); d /= Math.max(1.5, 1 + t.blockEff - acc); kind = 2; }
     else { const cc = 0.05 + a.critRate + a.bCrit - t.critRes; if (cc > 0 && rnd() < cc) { if (a.critPowV) d += a.critPowV * coef * mul / psdr; d *= Math.max(1.3, 1 + a.critDmg - t.critRes); kind = 1; } }
-    d *= levelOffset(a, t) / (t.prosdr || 1);
+    d *= levelOffset(a, t) / prosdr;
     // PvP stage: Beauty of Balance I / Swift Resolution on characters and summons (not on a Fantomon), Beauty of Balance II
     if (P.balance) d *= (t.kind === 'hero' ? B.pvpScale : t.sum ? B.sumScale : 1) * B.gov;
     d *= o.mult || 1;
     d = Math.max(1, Math.floor(d));
     const dealt = applyDamage(a, t, d, { doom: o.doom, kind, el, ls: (o.ls || 0) + (o.noProc ? 0 : (a.lsAll || 0) * (P.pvp && a.lsPv ? a.lsPv : 1) + (a.sipN ? a.sipN * a.sipV : 0)),
-      lsF: !o.noProc && a.lsF ? (a.lsF * coef * (P.pvp && a.lsPv ? a.lsPv : 1)) / psdr / (t.prosdr || 1) : 0 });
+      lsF: !o.noProc && a.lsF ? (a.lsF * coef * (P.pvp && a.lsPv ? a.lsPv : 1)) / psdr / prosdr : 0 });
     if (!o.noProc && t.mp) mobPassiveStacks(t);
     // Element Shift (Yoldra): Fire technique DMG flips Frostchill → Blazing, Water technique DMG flips it back
     if (!o.noProc && t.alive && t.mp && t.mp.elShift) {
@@ -1201,7 +1203,7 @@ export function simulate(P, seed, log) {
       return;
     }
     const atk = eAtk(a), def = eDef(t);
-    let d = ((atk * DOT_COEF) / (t.psdr || 1)) * (atk / (atk + def)) * elemMult(a, t, s.el) * ((1 + a.dmgBoost + a.bDmg) / (1 + t.dmgRes)) * (1 + t.vuln) * t.red * levelOffset(a, t) / (t.prosdr || 1);
+    let d = ((atk * DOT_COEF) / sdrP(a, t)) * (atk / (atk + def)) * elemMult(a, t, s.el) * ((1 + a.dmgBoost + a.bDmg) / (1 + t.dmgRes)) * (1 + t.vuln) * t.red * levelOffset(a, t) / sdrQ(a, t);
     if (P.balance) d *= (t.kind === 'hero' ? B.pvpScale : t.sum ? B.sumScale : 1) * B.gov;
     applyDamage(a, t, Math.max(1, Math.floor(d)), { el: s.el, kind: 4 });
   }

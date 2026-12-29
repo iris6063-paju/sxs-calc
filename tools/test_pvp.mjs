@@ -24,6 +24,17 @@ const sdr = (sr, L) => (1 + rankBaseAt(sr, L, 5) / 10000) * (1 + rankBaseAt(sr, 
   // no rank set: the lowest sub-rank of the level
   ok(subOfLevel(40) === 'Blackiron3' && subOfLevel(101) === 'Gold1' && subOfLevel(400) === 'Demigod3_3', `no rank: level 40 → ${subOfLevel(40)}, 101 → ${subOfLevel(101)}`);
 }
+// 1b. a monster's hit does not take that pair: in the game's Damage() both divisors are 1 when the attacker is a monster.
+//     The character's hit on the monster still does (the monster's own pair, 4,500 = ÷1.45 at Gold Lv207)
+{
+  const ape = { kind: 'mob', uid: 'm', key: '3275|0', level: 200, count: 1, cell: [10, 11] }, pve = (h, m = ape) => prepare({ mode: 'pve', roundCap: 3, mobCoef: 1, teams: [[{ ...h, cell: [10, 9] }], [m]] });
+  const L = 124, h = hero(L, { rank: 'Gold3', atk: 1, skills: [] }), P = pve(h), u = P.units[0], m = P.units[1];
+  const r = simulate(P, 1, true), e = r.events.find((x) => x.e === 'hit' && x.t === 0 && x.k === 0 && x.d > 1), c = r.events[r.events.indexOf(e) - 1];
+  const el = (1 + ((m.affEl.wind + m.affEl.water + m.affEl.fire + m.affEl.light + m.affEl.dark) / 5) / u.bAff) / (1 + 0 / m.bAff);
+  const raw = m.atk * 0.45 * (m.atk / (m.atk + u.def)) * el * ((1 + m.dmgBoost) / (1 + u.dmgRes)) * 1.1; // Bat Swing 45%, 21+ levels above
+  ok(u.psdr > 1.1 && u.prosdr > 1.2 && c.i === 'Bat Swing' && near(e.d, raw, 0.02), `a monster's Bat Swing on a Gold3: ${e.d} (${Math.round(raw)} without the ÷${(u.psdr * u.prosdr).toFixed(2)} of a character's hit)`);
+  ok(m.psdr > 1.1 && m.prosdr > 1.4, `the monster keeps its own pair against us (÷${m.psdr.toFixed(3)} · ÷${m.prosdr.toFixed(3)})`);
+}
 // 2. Beauty of Balance II: balance (Legend at level 170: 49.31%), with Beauty of Balance I's ×0.2
 {
   const L = 170, a = hero(L, { rank: 'Legend1' }), b = hero(L, { rank: 'Legend1' });

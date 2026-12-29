@@ -96,7 +96,7 @@ const casts = (r, P, name) => r.events.filter((e) => e.e === 'cast' && (!name ||
   const boss = ALL_MOBS.find((m) => m.k === '3613|2');
   const ratios = [];
   for (let seed = 1; seed <= 16; seed++) {
-    const { P, r } = run([[hero([10070])], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 10);
+    const { P, r } = run([[{ ...hero([10070]), hp: 1e12 }], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 10);
     const ev = r.events;
     for (let i = 0; i < ev.length; i++) {
       if (!(ev[i].e === 'cast' && ev[i].n === '유성 낙하')) continue;
@@ -115,7 +115,7 @@ const casts = (r, P, name) => r.events.filter((e) => e.e === 'cast' && (!name ||
   const boss = ALL_MOBS.find((m) => m.k === '3613|2');
   const ratios = []; let dup = 0, cells = 0;
   for (let seed = 1; seed <= 16; seed++) {
-    const { P, r } = run([[hero([10070])], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 10);
+    const { P, r } = run([[{ ...hero([10070]), hp: 1e12 }], [foe({ key: boss.k, count: 1, cell: [10, 13] })]], seed, 'pve', 10);
     const ev = r.events, on = new Map();
     let cur = null, first = null;
     for (let i = 0; i < ev.length; i++) {
