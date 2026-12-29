@@ -17,20 +17,9 @@ const FXU = {
 import { MOB, PET } from './engine.js';
 import { hasGlb, buildGlbModel, buildGlbCreature, needGlb, loadEnv, OUTLINE_G } from './glbmodel.js';
 import { ST_SHORT, stOrder } from './status.js';
+import { GROUNDS } from './grounds.js';
+import { Terminal } from './terminal.js';
 
-/* battlefield grounds: board tiles, island top, foliage tint, sky, fog and light */
-const GROUNDS = {
-  // the stone colosseum built in Blender (tools/blender_arena.py): pale stone checker tiles, the island dressing hidden
-  colosseum: { ko: '콜로세움', tile: [0xe6dcc8, 0xd6cbb4], grass: 0x8fbf63, leaf: null, sky: [0x3f8fe0, 0xa9dbf3, 0xffedcc], fog: 0xd5ecf2, hemi: [0xf2f4ff, 0x8a8170, 1.15], sun: [0xfff1d6, 2.35], exp: 1.06, env: 1 },
-  forest: { ko: '숲 섬', tile: [0xa7d77a, 0x9bcf6f], grass: 0x86c45c, leaf: null, sky: [0x3f8fe0, 0xa9dbf3, 0xffedcc], fog: 0xd5ecf2, hemi: [0xe6f6ff, 0x6f9050, 1.15], sun: [0xfff1d6, 2.3], exp: 1.08 },
-  moon: { ko: '달밤 숲', tile: [0x5d7f6a, 0x557662], grass: 0x40604f, leaf: [0x2e5a4a, 0.55], sky: [0x0a1430, 0x2b3c6b, 0x5a4a7a], fog: 0x26345a, hemi: [0x9fb4ff, 0x1d2a2a, 0.8], sun: [0xc8d6ff, 1.25], exp: 1.05 },
-  duel: { ko: '결투장 (게임풍)', tile: [0xdc9f63, 0xcb8c53], grass: 0xb98452, leaf: [0xa6a457, 0.35], sky: [0x6aa6e0, 0xf2dcb4, 0xffe8c4], fog: 0xf0dcbc, hemi: [0xfff3e0, 0x9a7048, 1.12], sun: [0xfff2d8, 2.35], exp: 1.03, sand: 1 },
-  desert: { ko: '사막 투기장', tile: [0xe4b47c, 0xd9a66e], grass: 0xd8b07a, leaf: [0x9aa04a, 0.45], sky: [0x4f95d6, 0xf3d7a8, 0xffe4b8], fog: 0xf1dcb8, hemi: [0xfff1d8, 0xa07a50, 1.1], sun: [0xfff0cc, 2.6], exp: 1.05 },
-  snow: { ko: '설원', tile: [0xf1f6fc, 0xe3ecf6], grass: 0xf3f7fc, leaf: [0xdfe9f2, 0.55], sky: [0x7aa6d8, 0xdbe8f5, 0xf4f8ff], fog: 0xe6eef7, hemi: [0xf4f8ff, 0x9fb2c8, 1.15], sun: [0xffffff, 1.9], exp: 0.98 },
-  lava: { ko: '용암 지대', tile: [0x5a463f, 0x4d3c36], grass: 0x3e2e29, leaf: [0x3a2a24, 0.7], sky: [0x2a0e0a, 0x8a3a1c, 0xff8a3c], fog: 0x5a2a1a, hemi: [0xffb08a, 0x401a10, 0.95], sun: [0xffb070, 2.0], exp: 1.1 },
-  stone: { ko: '석조 정원', tile: [0xc4c2b8, 0xb7b5ab], grass: 0x8fae74, leaf: [0x6f9a62, 0.25], sky: [0x6f9fd0, 0xc9dde8, 0xf0e6d6], fog: 0xd9e3e6, hemi: [0xeef4f8, 0x7c8a70, 1.1], sun: [0xfff4e0, 2.1], exp: 1.05 },
-};
-export const GROUND_LIST = Object.entries(GROUNDS).map(([k, g]) => [k, g.ko]);
 
 const T = 1.2;                       // world size of one grid cell
 const wx = (gy) => (gy - 10) * T;    // grid row  → world x (team A on the left)
@@ -43,67 +32,15 @@ const uz = (u, gx) => wz(gx + bodyOff(u));
 const TEAM = [0x4d8dff, 0xff5d5d];
 // summoned creatures: stone spirit, little treant, flame wolf, swamp newt, totem, mirror clone
 const SUM_HUE = { golem: 32, plant: 104, wolf: 14, frog: 188, relic: 44, doll: 268 };
-const MONO = '"JetBrains Mono","D2Coding",Consolas,"Malgun Gothic",monospace';
 const SANS = '"Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
 const rng = (s) => () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const fmt = (n) => Math.round(n).toLocaleString('ko-KR');
-
-/* ───────── terminal screen ───────── */
-class Terminal {
-  constructor() {
-    this.canvas = document.createElement('canvas'); this.canvas.width = 1024; this.canvas.height = 640;
-    this.tex = new THREE.CanvasTexture(this.canvas); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
-    this.lines = []; this.status = null; this.big = null; this.dirty = true; this.spin = 0;
-  }
-  clear() { this.lines = []; this.dirty = true; }
-  line(text, color = '#d8d4c8') { this.lines.push({ text, color }); if (this.lines.length > 60) this.lines.shift(); this.dirty = true; }
-  setStatus(s) { this.status = s; this.dirty = true; }
-  setBig(b) { this.big = b; this.dirty = true; }
-  draw(t) {
-    const sp = Math.floor(t * 8);
-    if (!this.dirty && !(this.status && sp !== this.spin)) return;
-    this.spin = sp; this.dirty = false;
-    const c = this.canvas.getContext('2d'), W = 1024, H = 640;
-    c.fillStyle = '#191817'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#242321'; c.fillRect(0, 0, W, 46);
-    ['#ff5f57', '#febc2e', '#28c840'].forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(28 + i * 26, 23, 8, 0, 7); c.fill(); });
-    c.font = `20px ${MONO}`; c.fillStyle = '#8f8b80'; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText('claude — sxs-battle-sim', W / 2, 24); c.textAlign = 'left';
-    // welcome box
-    c.strokeStyle = '#d97757'; c.lineWidth = 2; c.beginPath(); c.roundRect(24, 62, this.big ? 600 : 976, 74, 10); c.stroke();
-    c.font = `bold 26px ${MONO}`; c.fillStyle = '#d97757'; c.fillText('✻', 44, 100);
-    c.fillStyle = '#f0eee6'; c.fillText('Claude Code', 80, 88);
-    c.font = `19px ${MONO}`; c.fillStyle = '#9b978b'; c.fillText('소드 x 스태프 전투 시뮬레이터 · /simulate', 80, 116);
-    // log
-    const lh = 31, max = Math.floor((H - 168 - (this.status ? 40 : 0)) / lh);
-    const show = this.lines.slice(-max);
-    c.font = `22px ${MONO}`;
-    show.forEach((l, i) => { c.fillStyle = l.color; c.fillText(l.text.length > (this.big ? 44 : 74) ? l.text.slice(0, this.big ? 43 : 73) + '…' : l.text, 30, 168 + i * lh); });
-    if (this.status) {
-      const g = ['·', '✢', '✳', '✶', '✻', '✽'][sp % 6];
-      c.fillStyle = '#d97757'; c.font = `bold 24px ${MONO}`; c.fillText(g, 30, H - 30);
-      c.font = `22px ${MONO}`; c.fillText(this.status, 62, H - 30);
-    }
-    if (this.big) {
-      const x = 648, y = 62, w = 352, h = 300;
-      c.fillStyle = '#22211f'; c.beginPath(); c.roundRect(x, y, w, h, 14); c.fill();
-      c.strokeStyle = '#3a3835'; c.lineWidth = 2; c.stroke();
-      c.textAlign = 'center';
-      c.font = `22px ${MONO}`; c.fillStyle = '#9b978b'; c.fillText(this.big.label || '승리 확률', x + w / 2, y + 40);
-      c.font = `bold 104px ${MONO}`; c.fillStyle = this.big.color || '#d97757'; c.fillText(this.big.text, x + w / 2, y + 128);
-      c.fillStyle = '#34322f'; c.beginPath(); c.roundRect(x + 30, y + 196, w - 60, 16, 8); c.fill();
-      c.fillStyle = this.big.color || '#d97757'; c.beginPath(); c.roundRect(x + 30, y + 196, Math.max(16, (w - 60) * (this.big.frac || 0)), 16, 8); c.fill();
-      c.font = `20px ${MONO}`; c.fillStyle = '#d8d4c8'; c.fillText(this.big.sub || '', x + w / 2, y + 248);
-      c.textAlign = 'left';
-    }
-    this.tex.needsUpdate = true;
-  }
-}
 
 /* ───────── small canvas-texture helpers ───────── */
 function textTexture(w, h) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return { cv, tex, ctx: cv.getContext('2d') }; }
 function softDot(col = '#fff') { const { cv, tex, ctx } = textTexture(64, 64); const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, col); g.addColorStop(0.35, col); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64); return tex; }
 
-export function createStage(canvas) {
+export function createStage(canvas, sharedTerm) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -270,13 +207,15 @@ export function createStage(canvas) {
   }));
 
   /* Claude-Code-style terminal monolith */
-  const term = new Terminal();
+  const term = sharedTerm || new Terminal();
+  const termTex = new THREE.CanvasTexture(term.canvas); termTex.colorSpace = THREE.SRGBColorSpace; termTex.anisotropy = 4;
+  term.onDraw = () => { termTex.needsUpdate = true; }; term.dirty = true;
   const tg = new THREE.Group(); tg.position.set(0, 0, -10.6); tg.scale.setScalar(1.04); world.add(tg);
   const plinth = ink(new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.0, 2.6), std(0x8d9087, { flatShading: true }))); plinth.position.y = 0.5; plinth.castShadow = plinth.receiveShadow = true; tg.add(plinth);
   const moss = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.14, 2.7), std(0x6fae4f)); moss.position.y = 1.03; tg.add(moss);
   const body = new THREE.Mesh(new THREE.BoxGeometry(8.0, 5.3, 0.7), std(0x262422, { roughness: 0.55 })); body.position.set(0, 3.9, 0); body.castShadow = true; tg.add(body);
   const bezel = ink(new THREE.Mesh(new THREE.BoxGeometry(8.3, 5.6, 0.5), std(0x3a3733, { roughness: 0.6 }))); bezel.position.set(0, 3.9, -0.14); bezel.castShadow = true; tg.add(bezel);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 4.69), new THREE.MeshBasicMaterial({ map: term.tex, toneMapped: false })); screen.position.set(0, 3.95, 0.36); tg.add(screen);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 4.69), new THREE.MeshBasicMaterial({ map: termTex, toneMapped: false })); screen.position.set(0, 3.95, 0.36); tg.add(screen);
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshBasicMaterial({ color: 0xd97757 })); led.position.set(3.7, 1.42, 0.37); tg.add(led);
   const keys = textTexture(512, 160); { const c = keys.ctx; c.fillStyle = '#2b2927'; c.fillRect(0, 0, 512, 160); for (let r = 0; r < 4; r++) for (let k = 0; k < 14; k++) { c.fillStyle = r === 3 && k > 3 && k < 10 ? '#55514b' : (k + r) % 9 === 0 ? '#d97757' : '#4a4641'; c.beginPath(); c.roundRect(10 + k * 35.3, 10 + r * 37, 29, 30, 5); c.fill(); } }
   const kb = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 1.05), [std(0x2b2927), std(0x2b2927), new THREE.MeshStandardMaterial({ map: keys.tex, roughness: 0.7 }), std(0x2b2927), std(0x2b2927), std(0x2b2927)]); kb.position.set(0, 1.17, 0.72); kb.rotation.x = 0.1; kb.castShadow = true; tg.add(kb);
@@ -785,7 +724,8 @@ export function createStage(canvas) {
     renderer.render(scene, camera);
   }
   tick();
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { running = false; } else if (!running) { running = true; clock.getDelta(); tick(); } });
+  let active = true; const wake = () => { const on = active && !document.hidden; if (!on) running = false; else if (!running) { running = true; clock.getDelta(); tick(); } };
+  document.addEventListener('visibilitychange', wake);
 
   /* ground theme + camera presets */
   const leafAll = [...leafMats, ...pineMat], leafOrig = leafAll.map((m) => m.color.clone()), tmpC = new THREE.Color();
@@ -804,7 +744,7 @@ export function createStage(canvas) {
   function setTopView(on) { topView = !!on; userMoved = false; controls.minPolarAngle = topView ? 0 : 0.45; controls.target.set(0, topView ? 0 : 3.0, topView ? 0 : -3.0); }
 
   return {
-    term, setRoster, setGround, setTopView, isTopView: () => topView,
+    term, setActive(v) { active = !!v; wake(); if (active) { term.dirty = true; resize(); } }, setRoster, setGround, setTopView, isTopView: () => topView,
     /** rebuild the unit models in place (the glTF heroes arrived) and return to the same replay moment */
     refreshModels,
     play: startReplay,

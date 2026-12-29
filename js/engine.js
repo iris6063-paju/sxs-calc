@@ -1416,7 +1416,7 @@ export function simulate(P, seed, log) {
     }
     const foes0 = foesOf(u);
     const inCells = (cells, bx, by) => { const out = []; for (const [cx, cy] of cells) { const x = bx + cx, y = by + cy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = occ[y * W + x]; if (o >= 0) { const t = U[o]; if (t.alive && t.team !== u.team && !out.includes(t)) out.push(t); } } return out; };
-    if (ev) ev.push({ e: 'cast', u: u.id, n: s.ko || s.en, el: s.el, tg: (G.all ? foes0 : foes0.filter((f) => fpOf(f).some(([fx, fy]) => G.entryHas(pl.ei, f.x + fx - pl.x, f.y + fy - pl.y)))).map((t) => t.id), ax, ay, sh: G.aimed ? 'T' : 'A', ar: G.ar });
+    if (ev) ev.push({ e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: s.el, tg: (G.all ? foes0 : foes0.filter((f) => fpOf(f).some(([fx, fy]) => G.entryHas(pl.ei, f.x + fx - pl.x, f.y + fy - pl.y)))).map((t) => t.id), ax, ay, sh: G.aimed ? 'T' : 'A', ar: G.ar });
     if (u.mp && u.mp.dualSurge && s.c > 0) { const m = u.mp.dualSurge[0]; if (s.el === 'fire') u.infN = Math.min(m.max, (u.infN || 0) + 1); else if (s.el === 'water') u.tideN = Math.min(m.max, (u.tideN || 0) + 1); }
     const foN = s.fo ? new Map() : null;
     const strike = (h, t) => {
@@ -1468,7 +1468,7 @@ export function simulate(P, seed, log) {
       if (mp.pierce && u.casts % mp.pierce[0].n === 0) u.pierceUntil = u.turnNo + mp.pierce[0].t;
     }
     if (pl.x !== u.x || pl.y !== u.y) moveTo(u, pl.x, pl.y, s.leap);
-    const ce = ev ? { e: 'cast', u: u.id, n: s.ko || s.en, el: s.el, tg: pl.targets.map((t) => t.id), ax: pl.ax, ay: pl.ay, sh: s.tg.t, ar: s.tg.ar || s.tg.r || 0 } : null;
+    const ce = ev ? { e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: s.el, tg: pl.targets.map((t) => t.id), ax: pl.ax, ay: pl.ay, sh: s.tg.t, ar: s.tg.ar || s.tg.r || 0 } : null;
     if (ce) ev.push(ce);
     let targets = pl.targets;
     if (s.pull) { const px = s.pull === 'c' ? u.x : pl.ax, py = s.pull === 'c' ? u.y : pl.ay; for (const t of targets) pullTo(t, px, py); }
@@ -1652,7 +1652,7 @@ export function simulate(P, seed, log) {
     return pick;
   }
   function castSummon(u, k, i) {
-    const s = k.s, sm = s.sum, label = (tg) => { if (ev) ev.push({ e: 'cast', u: u.id, n: s.ko || s.en, el: sm.kind === 'trap' ? 'fire' : 'none', tg, ax: u.x, ay: u.y, sh: 'B', sup: 1 }); };
+    const s = k.s, sm = s.sum, label = (tg) => { if (ev) ev.push({ e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: sm.kind === 'trap' ? 'fire' : 'none', tg, ax: u.x, ay: u.y, sh: 'B', sup: 1 }); };
     if (sm.kind === 'trap') {
       // Blast Spirit: charges placed in front of the caster (grid items: they do not block a cell)
       const cells = sm.cells.map(([a, b]) => sumCell(u, a, b)).filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H);
@@ -1699,7 +1699,7 @@ export function simulate(P, seed, log) {
   /** Void Chant: a rune on the caster; an enemy within 5 grids that casts a Technique takes Dark DMG once */
   function castRune(u, k) {
     B.castId++; u.casts++;
-    if (ev) ev.push({ e: 'cast', u: u.id, n: k.s.ko || k.s.en, el: 'dark', tg: [u.id], ax: u.x, ay: u.y, sh: 'B', sup: 1 });
+    if (ev) ev.push({ e: 'cast', u: u.id, i: k.s.id || k.s.en, n: k.s.ko || k.s.en, el: 'dark', tg: [u.id], ax: u.x, ay: u.y, sh: 'B', sup: 1 });
     addStatus(u, { k: 'voidRune', coef: k.n.coef || 0, flat: k.n.flat || 0, exp: u.turnNo + 2, buff: true, uniq: 1, nd: 1 });
   }
   function runeReact(u) {
@@ -1722,7 +1722,7 @@ export function simulate(P, seed, log) {
   /* ── monster skills without direct damage of their own (tools/mobskills.mjs; sizes there marked est are estimates) ── */
   function castMobFx(u, k, i, pre) {
     const s = k.s, fx = s.fx, T = fx.t || 0;
-    const label = (tg, ax = u.x, ay = u.y, n = s.ko || s.en) => { if (ev) ev.push({ e: 'cast', u: u.id, n, el: s.el || 'none', tg, ax, ay, sh: 'B', sup: 1 }); };
+    const label = (tg, ax = u.x, ay = u.y, n = s.ko || s.en) => { if (ev) ev.push({ e: 'cast', u: u.id, i: s.id || s.en, n, el: s.el || 'none', tg, ax, ay, sh: 'B', sup: 1 }); };
     const open = () => { B.castId++; u.casts++; };
     const group = () => (fx.to === 'allies' ? alliesOf(u).filter((a) => (!fx.ex || a !== u) && !a.boom && dUU(a, u) <= fx.r) : [u]);
     const stat = { defUp: 'def', atkUp: 'atk', spdUp: 'spd' };
@@ -1835,7 +1835,7 @@ export function simulate(P, seed, log) {
     const al = alliesOf(u).filter((a) => a !== u && dist(a.x, a.y, u.x, u.y) <= k.s.r); if (!al.length) return false;
     const t = al[Math.floor(rnd() * al.length)];
     B.castId++; u.casts++;
-    if (ev) ev.push({ e: 'cast', u: u.id, n: k.s.ko || k.s.en, el: 'none', tg: [t.id], ax: t.x, ay: t.y, sh: 'B', sup: 1 });
+    if (ev) ev.push({ e: 'cast', u: u.id, i: k.s.id || k.s.en, n: k.s.ko || k.s.en, el: 'none', tg: [t.id], ax: t.x, ay: t.y, sh: 'B', sup: 1 });
     t.next -= k.n.v * interval(t);
     return true;
   }
@@ -2067,7 +2067,7 @@ export function simulate(P, seed, log) {
     if (s.kind === 'heal') { targets = targets.filter((t) => t.hp < t.hpMax); if (!targets.length) return false; }
     if (s.buff && s.buff.max && targets.length > s.buff.max) { const rest = targets.filter((t) => t !== u).sort(() => rnd() - 0.5).slice(0, s.buff.max - 1); targets = [u, ...rest]; }
     B.castId++;
-    if (ev) ev.push({ e: 'cast', u: u.id, n: s.ko || s.en, el: s.el, tg: targets.map((t) => t.id), ax: u.x, ay: u.y, sh: 'B', sup: 1 });
+    if (ev) ev.push({ e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: s.el, tg: targets.map((t) => t.id), ax: u.x, ay: u.y, sh: 'B', sup: 1 });
     if (s.kind === 'heal') {
       const amt = (t, m) => { let v = (u.hpMax * n.healPct + n.healFlat) * m; if (s.sp && s.sp.k === 'lowBonus' && t.hp / t.hpMax < s.sp.th) v *= 1 + s.sp.v; return v; };
       for (const t of targets) {

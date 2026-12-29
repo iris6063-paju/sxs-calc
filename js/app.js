@@ -1,11 +1,11 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
 import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV } from './engine.js';
-import { createStage, GROUND_LIST } from './scene.js';
+import { createStage2D } from './stage2d.js';
+import { Terminal } from './terminal.js';
+import { GROUND_LIST } from './grounds.js';
 import { ST_KO } from './status.js';
 import { loadSheets, designOf, sheet, sheetURL, faceIndex } from './sheets.js';
-import { loadToon } from './toon.js';
-import { loadGlb } from './glbmodel.js';
 import { renderAvatar, EL } from './sprites.js';
 import { loadArt } from './art.js';
 
@@ -165,8 +165,30 @@ function touch(noRoster) {
 }
 
 /* ───────── stage ───────── */
-const stage = createStage($('#stage'));
-const term = stage.term;
+// the 2D arena is the default; the 3D scene (three.js, ~10 MB with its models) loads only when 「3D」 is chosen
+const term = new Terminal(), stage2 = createStage2D($('#stage'), term), VIEW_KEY = 'sxs-view';
+if (location.hostname === 'localhost') window.sxsStage = stage2; // local inspection only
+let stage = stage2, stage3 = null, view = '2d', viewBusy = false;
+async function setView(v) {
+  if (v === view || viewBusy) return;
+  const at = cur && stage.pos(), was = stage.isPaused(), done = at && at.done;
+  if (v === '3d') {
+    viewBusy = true; $('#viewSeg').classList.add('busy'); $('#stage3d').hidden = false; // the canvas needs its size before the scene starts
+    try {
+      if (!stage3) {
+        const [sc, toon, glb] = await Promise.all([import('./scene.js'), import('./toon.js'), import('./glbmodel.js')]);
+        await Promise.all([toon.loadToon(), sheetsP]); stage3 = sc.createStage($('#stage3d'), term);
+        glb.loadGlb().then(() => { if (stage !== stage3) return; if (!running && !stage.isPlaying() && !cur) showRoster(); else stage.refreshModels(); });
+      }
+    } catch (e) { console.error(e); $('#stage3d').hidden = true; toast('3D 화면을 불러오지 못했습니다. 2D로 계속 보여 줍니다.'); viewBusy = false; $('#viewSeg').classList.remove('busy'); return; }
+    viewBusy = false; $('#viewSeg').classList.remove('busy');
+  }
+  const next = v === '3d' ? stage3 : stage2; stage.stop(); stage.setActive(false); view = v; stage = next; stage.setActive(true);
+  $('#stage').hidden = v === '3d'; $('#stage3d').hidden = v !== '3d'; $('#topBtn').hidden = v !== '3d'; $('#stageHint').textContent = v === '3d' ? '드래그: 회전 · ＋/－: 확대' : '드래그: 이동 · ＋/－: 확대';
+  $$('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.view === v)); try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* private mode */ }
+  stage.setGround(state.ground || 'colosseum'); stage.setSpeed(+($('#speedSeg button.on') || { dataset: { speed: 1 } }).dataset.speed);
+  if (running) { try { stage.setRoster(roster(toSetup())); } catch (e) { /* shown by the run */ } } else if (cur) { stage.play(cur.r.events, cur.r.meta, playHooks(cur.r, cur.setup)); stage.seek(at ? at.i : 0); stage.setPaused(was && !done); syncPause(); hud(); scheduleBattle(); } else showRoster();
+}
 function showRoster() {
   if (running) return;
   stage.stop();
@@ -442,7 +464,7 @@ function heroHtml(u) {
         <label class="f"><span>직업</span><select data-f="cls" data-val="${u.cls}">${CLS_OPTS}</select></label>
       </div>
       ${turnStrip(u.cls)}
-      <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 챔피언 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button></div>
+      <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 챔피언 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button><button class="btn ocr-btn" data-act="ocr" title="게임의 능력치 화면 캡처를 읽어 자동으로 채웁니다">📷 캡처로 입력</button></div>
       <div class="grid4">${fld('공격', 'atk', u.atk, 'min="1"', 'big atk')}${fld('방어', 'def', u.def, 'min="0"', 'big def')}${fld('생명', 'hp', u.hp, 'min="1"', 'big hp')}${fld('속도', 'spd', u.spd, 'min="1"', 'big spd')}</div>
       <div class="sec"><span>전투 스킬 · 위에서부터 순서대로 사용</span><span class="hint">품질</span></div>
       ${[0, 1, 2, 3].map((i) => skillBlock(u, i)).join('')}
@@ -582,6 +604,16 @@ $('#picker').addEventListener('click', (e) => { if (e.target.id === 'picker') $(
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#picker').hidden = true; });
 
 /* ───────── team events ───────── */
+// stats read from screenshots (js/ocr.js, loaded on first use): only the stats found in the capture are replaced
+const ocrHost = {
+  toast: (m) => toast(m), heroes: () => state.teams.flat().filter((u) => u.kind === 'hero'),
+  apply(id, { base, adv }) {
+    const f = findUnit(id); if (!f) return; const u = f.u;
+    if (base.level) u.level = Math.max(1, Math.min(HERO_MAXLV, base.level)); for (const k of ['atk', 'hp', 'spd']) if (base[k] > 0) u[k] = base[k]; if (base.def >= 0) u.def = base.def;
+    for (const k in adv) if (ADV_KEYS.has(k) && Number.isFinite(adv[k])) u.adv[k] = adv[k];
+    openSet.add(u.uid); const card = document.querySelector(`.unit[data-uid="${u.uid}"]`); if (card) rerenderUnit(card, u).scrollIntoView({ block: 'nearest' }); touch();
+  },
+};
 function onTeamClick(ti, e) {
   const btn = e.target.closest('[data-act]'); if (!btn) return;
   const act = btn.dataset.act, team = state.teams[ti], card = e.target.closest('.unit'), f = card ? findUnit(card.dataset.uid) : null;
@@ -589,6 +621,7 @@ function onTeamClick(ti, e) {
   if (act === 'pick' && f) { openPicker(f.u, btn.dataset.kind, +btn.dataset.i); return; }
   if ((act === 'up' || act === 'down') && f) { const i = +btn.dataset.i, j = act === 'up' ? i - 1 : i + 1; if (j < 0 || j > 3) return; const s = f.u.skills; [s[i], s[j]] = [s[j], s[i]]; rerenderUnit(card, f.u); touch(); return; }
   if (act === 'base' && f) { Object.assign(f.u, heroBase(f.u.level)); rerenderUnit(card, f.u); touch(); return; }
+  if (act === 'ocr' && f) { import('./ocr.js').then((m) => m.openOcr(ocrHost, f.u.uid)).catch((err) => { console.error(err); toast('캡처 입력 창을 열지 못했습니다'); }); return; }
   if (act === 'petBase' && f && f.u.pet) { const keep = f.u.pet; f.u.pet = { ...petDefaults(f.u, keep.id), rank: keep.rank, adult: keep.adult }; rerenderUnit(card, f.u); touch(); return; }
   if (act === 'addHero') { if (countUnits(team) >= MAX_UNITS) return toast('한 팀은 최대 ' + MAX_UNITS + '명입니다'); const ref = state.teams[0].find((u) => u.kind === 'hero'); const h = newHero(ti ? 'Doushi' : 'Shushi', ref ? ref.level : 40, ti ? '상대 ' + (team.filter((u) => u.kind === 'hero').length + 1) : '동료 ' + team.filter((u) => u.kind === 'hero').length); team.push(h); openSet.add(h.uid); }
   else if (act === 'addMob') { if (countUnits(team) >= MAX_UNITS) return toast('한 팀은 최대 ' + MAX_UNITS + '명입니다'); const last = [...team].reverse().find((u) => u.kind === 'mob'); const m = MAPS[0]; const u = last ? { uid: uid(), kind: 'mob', key: last.key, level: last.level, sr: last.sr, count: 1, ...(last.fix ? { fix: last.fix } : {}), ...(last.uws ? { uws: 1 } : {}) } : { uid: uid(), kind: 'mob', key: m.floors[0][1], level: m.floors[0][0], count: 1 }; team.push(u); openSet.add(u.uid); }
@@ -942,7 +975,11 @@ function playSeed(setup, seed) {
   $('#fieldChips').innerHTML = fieldChips(setup);
   $('#tlRange').max = acts.length; $('#tlRange').value = 0; $('#tl').classList.remove('idle');
   drawStrip();
-  stage.play(r.events, r.meta, {
+  stage.play(r.events, r.meta, playHooks(r, setup));
+  syncPause(); hud(); scheduleBattle();
+}
+function playHooks(r, setup) {
+  return {
     onRound: (n) => { $('#roundTag').textContent = `라운드 ${n} / ${setup.roundCap}`; },
     onHp: hud,
     onEvent: scheduleBattle,
@@ -955,8 +992,7 @@ function playSeed(setup, seed) {
       setTimeout(() => { if (!stage.isPlaying() && stage.pos() && stage.pos().done) b.hidden = true; }, 2600);
       scheduleBattle();
     },
-  });
-  syncPause(); hud(); scheduleBattle();
+  };
 }
 function clearBattle() {
   cur = null;
@@ -1089,6 +1125,7 @@ $('#groundSel').addEventListener('change', (e) => { state.ground = e.target.valu
 $('#topBtn').addEventListener('click', () => { stage.setTopView(!stage.isTopView()); $('#topBtn').classList.toggle('on', stage.isTopView()); });
 window.addEventListener('resize', () => { drawStrip(); });
 $('#viewBtn').addEventListener('click', () => { stage.resetView(); $('#topBtn').classList.remove('on'); });
+$('#viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
 $('#zoomIn').addEventListener('click', () => stage.zoom(0.82));
 $('#zoomOut').addEventListener('click', () => stage.zoom(1.22));
 
@@ -1099,7 +1136,7 @@ renderAll();
 term.line('> 팀을 구성하고 「승률 계산」을 누르세요', '#9b978b');
 loadArt().then(() => { drawAvatars(); if (!running && !stage.isPlaying()) showRoster(); });
 // SD class sheets (sprites, faces, effects): the first auto-run waits for them (at most 4 s)
-const sheetsP = Promise.all([loadSheets(), loadToon()]).then(() => { if (!running && !stage.isPlaying()) renderAll(); else drawAvatars(); });
-// the glTF hero models (~8 MB) load in the background: the board redraws with them when they arrive (not mid-replay)
-Promise.all([sheetsP, loadGlb()]).then(() => { if (!running && !stage.isPlaying()) showRoster(); else stage.refreshModels(); });
+const sheetsP = loadSheets().then(() => { if (!running && !stage.isPlaying()) renderAll(); else drawAvatars(); });
+let savedView = null; try { savedView = localStorage.getItem(VIEW_KEY); } catch (e) { /* private mode */ }
+if (savedView === '3d') setView('3d');
 if (state.teams[0].length && state.teams[1].length) Promise.race([sheetsP, new Promise((r) => setTimeout(r, 4000))]).then(() => setTimeout(run, 300));

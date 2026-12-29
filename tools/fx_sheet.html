@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>fx sheet</title>
+<style>body{margin:0;background:#222;color:#fff;font:12px "Malgun Gothic",sans-serif}#g{display:grid;grid-template-columns:repeat(var(--n,6),1fr);gap:3px}figure{margin:0;min-width:0}canvas{width:100%;display:block}figcaption{padding:1px 4px;white-space:nowrap;overflow:hidden}</style>
+<!-- contact sheet of the 2D skill effects: ?from=0&n=30&t=0.3&cols=6 (hero skills) · ?mob=1 (monster skill names) -->
+<div id="g"></div>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.min.js"}}</script>
+<script type="module">
+import { FX, ACT, PAL, RECIPE, recipeFor, TW, TH } from '../js/fx2d.js';
+import { SKILLS } from '../js/gamedata.js';
+import { ALL_MOBS } from '../js/engine.js';
+const q = new URLSearchParams(location.search), from = +(q.get('from') || 0), n = +(q.get('n') || 30), T = (q.get('t') || '0.3').split(',').map(Number); document.getElementById('g').style.setProperty('--n', q.get('cols') || 6);
+const img = (f) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = '../assets/sprites2d/' + f + '.webp'; }), idx = await (await fetch('../assets/sprites2d/index.json')).json();
+const des = { 1: 'warrior' }, hero = await img('hero_warrior'), mage = await img('hero_mage'), mob = await img('mob_boar'), mob2 = await img('mob_owl');
+let L = q.get('mob') ? [...new Map(ALL_MOBS.flatMap((m) => m.sk || []).map((s) => [s.ko || s.en, s])).values()].map((s) => ({ ko: s.ko || s.en, el: s.el || 'none', tg: s.tg || { t: 'B' }, kind: s.ko ? 'sup' : 'dmg' })) : SKILLS;
+if (q.get('ids')) L = SKILLS.filter((s) => q.get('ids').split(',').includes(String(s.id)));
+for (const s of L.slice(from, from + n)) for (const t of T) {
+  const W = 480, H = 330, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'); c.translate(W / 2, H * 0.62);
+  for (let i = -5; i < 5; i++) for (let j = -5; j < 4; j++) { c.fillStyle = (i + j) & 1 ? '#e6dcc8' : '#d6cbb4'; c.fillRect(i * TW, j * TH, TW, TH); }
+  const F = new FX(), sup = s.kind && !['dmg'].includes(s.kind) && !(s.c && s.c.length && s.tg && !/ally|self|owner/.test(s.tg.t)), mk = (x, y, h, im, id) => ({ x, y, h, w: 27, im, id, team: 0, gx: 0, gy: 0 }), u = mk(-110, 10, 100, /마법|주술|현자|소서러|비술|파멸|지배/.test(s.cls || '') ? mage : hero, 'hero'), near = s.tg && s.tg.t === 'S' && s.tg.r <= 1.5, tx = near ? -46 : 82;
+  const foes = [mk(tx, 0, 76, mob, 'm'), mk(tx + 64, -34, 76, mob2, 'm'), mk(tx + 40, 54, 76, mob, 'm')], support = q.get('mob') ? s.kind === 'sup' : /buff|heal|shield|sum|ally|self/i.test(String(s.kind)) || !s.tg || /ally|self|owner|B/.test(s.tg.t), sh = support ? 'B' : s.tg.t, tg = support ? [u] : sh === 'S' ? [foes[0]] : foes, ar = Math.min(3, (s.tg && (s.tg.ar || s.tg.r)) || 0);
+  const from0 = { x: u.x + 19, y: u.y - 45 }, first = tg[0], self = sh === 'A' || sh === 'Q' || sh === 'B', to = self ? { x: u.x, y: u.y } : { x: tx + (tg.length > 1 ? 34 : 0), y: tg.length > 1 ? 6 : 0 };
+  const X = { F, u, tg, first, P: PAL[s.el] || PAL.none, from: from0, to, r: sh === 'S' || sh === 'B' ? 40 : (Math.min(ar, 2) + 0.5) * TW, dir: Math.atan2(first.y - first.h * 0.45 - from0.y, first.x - from0.x || 1), el: s.el }, [a, o] = recipeFor({ n: s.ko, sh, el: s.el, sup: support ? 1 : 0 }, !near, q.get('mob') ? 0 : s.id);
+  if (support) X.dir = 0; ACT[a](X, o); for (let k = 0; k < t; k += 1 / 60) F.update(1 / 60);
+  if (F.dimV > 0.01) { c.fillStyle = `rgba(12,12,44,${F.dimV * 0.42})`; c.fillRect(-W, -H, W * 2, H * 2); } F.draw(c, 'g');
+  for (const v of [...foes, u].sort((p, r) => p.y - r.y)) { const k = v.h / v.im.height; c.save(); c.translate(v.x, v.y); c.scale(v.id === 'hero' ? -k : k, k); c.drawImage(v.im, -v.im.width / 2, -v.im.height * (v.id === 'hero' ? 0.97 : 0.89)); c.restore(); }
+  F.draw(c, 'a'); const f = document.createElement('figure'), p = document.createElement('figcaption'); p.textContent = `${s.id || ''} ${s.ko} · ${s.el} · ${sh} → ${a}`; f.append(cv, p); document.getElementById('g').append(f);
+}
+document.title = 'ready';
+</script>
