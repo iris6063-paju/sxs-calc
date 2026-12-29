@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
-import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV, bossTaken } from './engine.js';
+import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV, bossTaken } from './engine.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
@@ -50,9 +50,7 @@ function iconHtml(id, el, glyph) {
 
 /* ───────── encounters ───────── */
 function floorUnits(mapId, floor) {
-  const m = MAP.get(mapId), f = m.floors[Math.max(0, Math.min(m.floors.length - 1, floor - 1))], out = [];
-  for (let i = 1; i < f.length; i += 2) { const ex = out.find((u) => u.key === f[i]); if (ex) ex.count = Math.min(20, ex.count + f[i + 1]); else out.push({ uid: uid(), kind: 'mob', key: f[i], level: f[0], count: f[i + 1] }); }
-  return out;
+  return floorFoes(mapId, floor).map((u) => ({ uid: uid(), kind: 'mob', ...u }));
 }
 // a preset fight → mob units; groups with precomputed stats (guild conquest floors, Hieromon tiers) attach them as `fix`
 const fightUnits = (f, g, fi) => {
@@ -72,7 +70,7 @@ const CATALOG = [
 const MOBSKILL_ICON = (s) => (s.ic ? `<span class="ico has-img mob" style="--c:${(EL[s.el] || EL.none).c}"><img src="assets/mobskills/${s.ic}.png" alt="" loading="lazy" onerror="this.parentNode.classList.remove('has-img');this.remove()"><b class="eldot"></b></span>` : '');
 const encMode = (id) => CATALOG.find((m) => m.id === id) || CATALOG[0];
 const encGroup = (mode, id) => mode.groups.find((g) => g.id === id) || mode.groups[0];
-const mobHome = (mob) => (mob.map ? `환상계단 · ${MAP.get(mob.map).ko}` : { 1: '일일 던전', 2: '길드 토벌', 3: '신수 시련', 5: '혼돈 침공 레이드' }[mob.k.split('|')[1]] || '기타');
+const mobHome = (mob, sr) => (mob.map ? `환상계단 · ${mapOf(mob, sr).ko}` : { 1: '일일 던전', 2: '길드 토벌', 3: '신수 시련', 5: '혼돈 침공 레이드' }[mob.k.split('|')[1]] || '기타');
 
 /* ───────── state ───────── */
 function lineChain(clsKey) { const c = CLS.get(clsKey), baseKey = c.line[0] === 'W' ? 'Zhanshi' : 'Fashi'; return [c, ...CLASSES.filter((x) => x.tier < c.tier && (x.line === c.line || x.key === baseKey)).sort((a, b) => b.tier - a.tier)]; }
@@ -88,8 +86,9 @@ function newHero(cls = 'Huwei', level = 40, name = '캐릭터', mult = 2.5) {
   return { uid: uid(), kind: 'hero', name, cls, level, atk: Math.round(b.atk * mult), def: Math.round(b.def * mult), hp: Math.round(b.hp * mult), spd: Math.round(b.spd * (1 + (mult - 1) * 0.4)), adv: {}, skills: defaultSkills(cls), charms: [null, null, null, null], pet: null };
 }
 function petDefaults(h, id) { const p = PET.get(id); return { id, rank: 3, adult: false, hp: Math.round(h.hp * p.base[0] / 100), atk: Math.round(h.atk * p.base[1] / 100), def: Math.round(h.def * p.base[2] / 100), spd: Math.round(h.spd * p.base[3] / 100) }; }
+const PVE_CAP = 15;
 function demo() {
-  return { v: 2, mode: 'pve', runs: 1000, roundCap: { pve: 15, pvp: 100 }, mobCoef: 100, pvpBalance: true, serverDays: 150, pvEst: true, preset: { mode: 'fantasia', group: 'fa1', n: 71 }, teams: [[newHero('Huwei', 40, '나')], floorUnits('fa1', 71)] };
+  return { v: 2, mode: 'pve', runs: 1000, roundCap: { pve: PVE_CAP, pvp: 100 }, mobCoef: 100, pvpBalance: true, serverDays: 150, pvEst: true, preset: { mode: 'fantasia', group: 'fa1', n: 71 }, teams: [[newHero('Huwei', 40, '나')], floorUnits('fa1', 71)] };
 }
 const b64e = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
@@ -120,6 +119,7 @@ function sanitize(s) {
   const out = { ...d, ...s, v: 2, roundCap: { ...d.roundCap, ...(s.roundCap || {}) }, preset: { ...d.preset, ...(s.preset && s.preset.mode ? s.preset : {}) } };
   out.mode = out.mode === 'pvp' ? 'pvp' : 'pve';
   out.serverDays = Number.isFinite(+s.serverDays) && s.serverDays !== '' && s.serverDays != null ? Math.max(0, Math.min(400, Math.round(+s.serverDays))) : 150;
+  out.capUser = !!s.capUser;
   delete out.prank; // the old party rank became each character's own rank (moved onto the heroes below)
   // the stone colosseum is the default ground since 2026-11-21; setups saved on the old default forest move to it once
   out.ground = GROUND_LIST.some(([k]) => k === s.ground) && !(s.ground === 'forest' && !s.gv) ? s.ground : 'colosseum'; out.gv = 1;
@@ -518,7 +518,7 @@ function mobHtml(u) {
   return `<article class="unit mob ${open ? 'open' : ''}" data-uid="${u.uid}">
     <div class="unit-head" data-act="toggle">
       <canvas class="ava mob" width="128" height="128" data-ava="${u.uid}"></canvas>
-      <div class="unit-title"><b>${esc(mob.ko)} <span style="color:var(--accent)">×${u.count}</span></b><div class="sub">${TYPE_KO[mob.ty]} · Lv.${u.level} · ${mobHome(mob)}</div><div class="mini"><span>공 ${fmt(st.atk)}</span><span>방 ${fmt(st.def)}</span><span>생 ${fmt(st.hp)}</span><span>속 ${fmt(st.spd)}</span></div></div>
+      <div class="unit-title"><b>${esc(mob.ko)} <span style="color:var(--accent)">×${u.count}</span></b><div class="sub">${TYPE_KO[mob.ty]} · Lv.${u.level} · ${mobHome(mob, u.sr)}</div><div class="mini"><span>공 ${fmt(st.atk)}</span><span>방 ${fmt(st.def)}</span><span>생 ${fmt(st.hp)}</span><span>속 ${fmt(st.spd)}</span></div></div>
       <div class="unit-btns"><button class="icon" data-act="dup" title="복제">⧉</button><button class="icon" data-act="del" title="삭제">✕</button></div>
     </div>
     <div class="unit-body">
@@ -529,7 +529,7 @@ function mobHtml(u) {
       ${(() => { // PvE rank gap for this monster against the party rank picked in the settings
         const me = state.teams[0].find((h) => h.kind === 'hero' && h.rank);
         if (!me || state.mode === 'pvp') return '';
-        const mr = rankGroup(mob.map ? MAP.get(mob.map).sr : u.sr || mob.sr), g = rankGap(rankGroup(me.rank), mr, !!mob.map);
+        const mr = rankGroup(mob.map ? mapOf(mob, u.sr).sr : u.sr || mob.sr), g = rankGap(rankGroup(me.rank), mr, !!mob.map);
         const f = (x) => (x >= 1 ? '×' : '÷') + (Math.round((x >= 1 ? x : 1 / x) * 100) / 100).toLocaleString('ko-KR');
         return `<div class="note" style="margin:4px 0 0">랭크 차이 보정 (${esc(me.name)} ${SUBRANK_KO(me.rank)}): ${g === 1 ? '같은 랭크 — 보정 없음' : `내 대미지 ${f(g)}, 몹 대미지 ${f(1 / g)}`}</div>`;
       })()}
@@ -633,8 +633,10 @@ function onTeamClick(ti, e) {
     state.preset = { mode: mode.id, group: grp.id, n }; state.teams[1] = grp.units(n);
     if (state.mode !== 'pve') setMode('pve', true);
     toast(`${grp.ko} · ${grp.label(n)}`);
-    if (mode.id === 'crucible' && state.roundCap.pve !== 10) { state.roundCap.pve = 10; toast('신수 시련은 10턴 제한이라 라운드 제한을 10으로 맞췄습니다'); }
-    if (mode.id === 'raid' && state.roundCap.pve !== 25) { state.roundCap.pve = 25; toast('혼돈의 폭군 레이드는 25라운드라 라운드 제한을 25로 맞췄습니다. 보스 랭크는 내 랭크와 같은 것을 고르세요'); }
+    if (mode.id === 'crucible' && state.roundCap.pve !== 10) { state.roundCap.pve = 10; state.capUser = false; toast('신수 시련은 10턴 제한이라 라운드 제한을 10으로 맞췄습니다'); }
+    if (mode.id === 'raid' && state.roundCap.pve !== 25) { state.roundCap.pve = 25; state.capUser = false; toast('혼돈의 폭군 레이드는 25라운드라 라운드 제한을 25로 맞췄습니다. 보스 랭크는 내 랭크와 같은 것을 고르세요'); }
+    // the 10 / 25 rounds of those two must not stay on for floors and dungeons (floors were lost on time); a number the user typed does
+    if ((mode.id === 'fantasia' || mode.id === 'dungeon') && !state.capUser && state.roundCap.pve !== PVE_CAP) { const was = state.roundCap.pve; state.roundCap.pve = PVE_CAP; toast(`${grp.ko} · ${grp.label(n)} — 라운드 제한을 ${was}에서 ${PVE_CAP}로 되돌렸습니다`); }
     if (mode.id === 'conquest' || mode.id === 'crucible' || mode.id === 'raid') setTimeout(() => toast('대미지 경쟁 전투입니다 — 결과의 「보스가 받은 평균 대미지」를 보세요'), 2300);
   } else return;
   renderTeam(ti); syncSettings(); touch();
@@ -705,7 +707,7 @@ function setMode(mode, keep) {
 }
 $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
 $('#runsSel').addEventListener('change', (e) => { state.runs = +e.target.value; touch(true); });
-$('#capInp').addEventListener('change', (e) => { state.roundCap[state.mode] = Math.max(1, Math.min(200, Math.round(+e.target.value || 15))); e.target.value = state.roundCap[state.mode]; touch(true); });
+$('#capInp').addEventListener('change', (e) => { state.roundCap[state.mode] = Math.max(1, Math.min(200, Math.round(+e.target.value || 15))); if (state.mode === 'pve') state.capUser = true; e.target.value = state.roundCap[state.mode]; touch(true); });
 $('#mobCoefInp').addEventListener('change', (e) => { state.mobCoef = Math.max(10, Math.min(500, +e.target.value || 100)); e.target.value = state.mobCoef; renderTeam(0); renderTeam(1); touch(true); });
 $('#balChk').addEventListener('change', (e) => { state.pvpBalance = e.target.checked; syncSettings(); touch(true); });
 $('#daysInp').addEventListener('change', (e) => { const v = Math.round(+e.target.value); state.serverDays = Number.isFinite(v) ? Math.max(0, Math.min(400, v)) : 150; e.target.value = state.serverDays; touch(true); });

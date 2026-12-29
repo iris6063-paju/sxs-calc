@@ -71,9 +71,22 @@ export function stFrom(a, level) {
   if (a.length === 22 || a.length === 30) st.sd = [a[a.length - 2], a[a.length - 1]];
   return st;
 }
+/** the Fantasia Ascent map a monster fights on (its rank and curves): its own, or the one whose sub-rank is given
+ *  (올빼미 stands on two maps) */
+export const mapOf = (mob, sr) => (mob.map ? (sr && MAPS.find((m) => m.sr === sr && m.cls[mob.pg] != null)) || MAP.get(mob.map) : null);
+/** a Fantasia Ascent floor → [{ key, level, count, sr? }]; monsters one level under the floor stay apart */
+export function floorFoes(mapId, floor) {
+  const m = MAP.get(mapId), n = clamp(floor, 1, m.floors.length), f = m.floors[n - 1], low = (m.low && m.low[n]) || [], out = [];
+  for (let i = 1, j = 0; i < f.length; i += 2, j++) {
+    const level = low.includes(j) ? Math.round((f[0] - 1) * 10) / 10 : f[0], ex = out.find((u) => u.key === f[i] && u.level === level);
+    if (ex) ex.count = Math.min(20, ex.count + f[i + 1]);
+    else out.push({ key: f[i], level, count: f[i + 1], ...(MOB.get(f[i]).map !== mapId ? { sr: m.sr } : {}) });
+  }
+  return out;
+}
 export function mobStats(key, level, sr) {
   const mob = MOB.get(key);
-  const cls = mob.map ? MAP.get(mob.map).cls[mob.pg] : (RPG[mob.pg] || {})[sr || mob.sr] ?? (RPG[mob.pg] || {})[mob.sr];
+  const cls = mob.map ? mapOf(mob, sr).cls[mob.pg] : (RPG[mob.pg] || {})[sr || mob.sr] ?? (RPG[mob.pg] || {})[mob.sr];
   const cv = cls != null ? CURVES[cls] : null;
   if (!cv) return mob.st ? stFrom(mob.st, mob.lv) : null;
   const lv = clamp(level, cv.lo, cv.hi), i0 = Math.floor(lv) - cv.lo, fr = lv - Math.floor(lv), i1 = Math.min(i0 + 1, cv.hi - cv.lo);
@@ -464,7 +477,7 @@ function buildMob(key, level, opts, sr, fix, uws) {
   }
   // the elemental formula divides by the side's own bases: a monster's come from its rank group's per-level rows
   // (mobBaseAt: a 신수 시련 boss of 숙련 III at Lv130 takes 35,125 / 6,976, a Lv154 아크 I guild boss 216,349 / 9,595)
-  const sub = mob.map ? MAP.get(mob.map).sr : sr || mob.sr;
+  const sub = mob.map ? mapOf(mob, sr).sr : sr || mob.sr;
   if (sub && RANK_BASE && RANK_BASE[sub]) { u.bMas = mobBaseAt(sub, level, 0); u.bAff = mobBaseAt(sub, level, 1); }
   u.rk = rankGroup(sub); u.demon = !!mob.map; // Fantasia Ascent: the second rank table
   setSdr(u, st.sd || sdrOf(sub)); // its curve's skill-DMG reduction pair, or its sub-rank's

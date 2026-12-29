@@ -454,12 +454,18 @@ for (const [mid, file, ko, en, sr, rankKo] of MAP_DEF) {
     mobIndex.set(key, mob);
     MOBS.push(mob);
   }
-  const floors = d.fights.map((f) => {
-    const row = [Math.round(f.lv * 10) / 10];
-    for (const w of f.w) for (const e of w) row.push(e[0], e[1]);
+  // some floors hold a few monsters one level under the floor's own: low[floor] = the entries (0-based) that are
+  const low = {};
+  const floors = d.fights.map((f, fi) => {
+    const row = [Math.round(f.lv * 10) / 10]; let j = 0;
+    for (const w of f.w) for (const e of w) {
+      const gap = Math.round((f.lv - e[2]) * 10) / 10;
+      if (gap === 1) (low[fi + 1] = low[fi + 1] || []).push(j); else if (gap) log('LEVEL GAP', mid, fi + 1, e[0], gap);
+      row.push(e[0], e[1]); j++;
+    }
     return row;
   });
-  MAPS.push({ id: mid, ko, en, sr, rankKo, cls: clsOf, lvMin: floors[0][0], lvMax: floors[floors.length - 1][0], floors });
+  MAPS.push({ id: mid, ko, en, sr, rankKo, cls: clsOf, lvMin: floors[0][0], lvMax: floors[floors.length - 1][0], floors, low });
 }
 log('mobs', MOBS.length, 'skills kept', keptSkills, 'dropped', droppedSkills);
 log('unknown statuses', JSON.stringify(unknownStatus));
