@@ -2461,6 +2461,13 @@ export function monteCarlo(setup, n, seed0 = 12345, onProgress) {
   return { ...agg, meta: metaOf(P) };
 }
 function metaOf(P) { return P.units.map((u) => ({ id: u.id, team: u.team, name: u.name, kind: u.kind, ref: u.ref, nth: u.nth || 0, key: u.key, cls: u.cls, level: u.level, x: u.x, y: u.y, sz: u.sz || 1, hpMax: u.hpMax, big: !!u.big, pet: !!u.pet, out: !!u.out, petId: u.petId, owner: u.owner, sum: !!u.sum, clone: !!u.clone, art: u.art })); }
+/** HP the opposing boss(es) lost per fight, from a monteCarlo result; null when no boss stands there. The party's total
+ *  also counts what it dealt to a Decoy Clone, and the boss loses that HP too, so the total holds it twice */
+export function bossTaken(res) {
+  let v = null;
+  res.meta.forEach((m, i) => { if (m.team === 1 && m.kind === 'mob' && !m.pet && (MOB.get(m.key) || {}).ty === 2) v = (v || 0) + res.units[i].taken / res.n; });
+  return v;
+}
 /** deployment preview (names, cells, max HP) without running a fight */
 export function roster(setup) { return metaOf(prepare(setup)); }
 /** one logged fight for the replay */

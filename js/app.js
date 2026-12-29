@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
-import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV } from './engine.js';
+import { SK, MOB, MAP, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobHitCoef, HERO_MAXLV, bossTaken } from './engine.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
@@ -525,7 +525,7 @@ function mobHtml(u) {
       <label class="f" style="margin-top:8px"><span>몹 선택</span><select data-f="key" data-val="${u.key}">${MOB_OPTS}</select></label>
       <div class="grid2">${fld('레벨', 'level', u.level, `min="1" max="2000" step="0.1" ${fixed ? 'readonly title="층·단계에 고정된 능력치입니다. 다른 층은 전투 불러오기에서 고르세요."' : ''}`)}${fld('수량', 'count', u.count, 'min="1" max="20"')}</div>
       ${fixed ? '<div class="note" style="margin:6px 0 0">층·단계 기준 고정 능력치 (게임 자료로 계산)</div>' : ''}
-      ${u.uws ? '<div class="note" style="margin:4px 0 0">길드 토벌 보스 효과 United We Stand: 처음 3턴 동안 받는 대미지 99% 감소</div>' : ''}
+      ${u.uws ? '<div class="note" style="margin:4px 0 0">길드 토벌 보스 효과 United We Stand: 보스가 3번 행동할 때까지 받는 대미지 99% 감소</div>' : ''}
       ${(() => { // PvE rank gap for this monster against the party rank picked in the settings
         const me = state.teams[0].find((h) => h.kind === 'hero' && h.rank);
         if (!me || state.mode === 'pvp') return '';
@@ -635,7 +635,7 @@ function onTeamClick(ti, e) {
     toast(`${grp.ko} · ${grp.label(n)}`);
     if (mode.id === 'crucible' && state.roundCap.pve !== 10) { state.roundCap.pve = 10; toast('신수 시련은 10턴 제한이라 라운드 제한을 10으로 맞췄습니다'); }
     if (mode.id === 'raid' && state.roundCap.pve !== 25) { state.roundCap.pve = 25; toast('혼돈의 폭군 레이드는 25라운드라 라운드 제한을 25로 맞췄습니다. 보스 랭크는 내 랭크와 같은 것을 고르세요'); }
-    if (mode.id === 'conquest' || mode.id === 'crucible' || mode.id === 'raid') setTimeout(() => toast('대미지 경쟁 전투입니다 — 결과의 「아군 평균 총 대미지」를 보세요'), 2300);
+    if (mode.id === 'conquest' || mode.id === 'crucible' || mode.id === 'raid') setTimeout(() => toast('대미지 경쟁 전투입니다 — 결과의 「보스가 받은 평균 대미지」를 보세요'), 2300);
   } else return;
   renderTeam(ti); syncSettings(); touch();
 }
@@ -828,7 +828,7 @@ function showResults(res) {
   const len = Math.PI * 80, tA = res.meta.filter((m) => m.team === 0 && !m.pet).length, tB = res.meta.filter((m) => m.team === 1 && !m.pet).length;
   const rows = [], by = new Map(); let dmgA = 0;
   res.meta.forEach((m, i) => { const key = m.team + '|' + (m.kind === 'mob' ? m.ref : m.sum ? `s${m.owner}:${m.name}` : m.id); let r = by.get(key); if (!r) { r = { team: m.team, name: (m.sum ? '✦ ' : m.pet ? '🐾 ' : '') + m.name, n: 0, dmg: 0, taken: 0, kills: 0, alive: 0 }; by.set(key, r); rows.push(r); } const a = res.units[i]; r.n++; r.dmg += a.dmg / N; r.taken += a.taken / N; r.kills += a.kills / N; r.alive += a.alive / N; if (m.team === 0) dmgA += a.dmg / N; });
-  const maxD = Math.max(1, ...rows.map((r) => r.dmg));
+  const maxD = Math.max(1, ...rows.map((r) => r.dmg)), boss = bossTaken(res), clones = res.meta.some((m, i) => m.clone && m.team === 1 && res.units[i].taken > 0);
   const winTag = $('#winTag'); winTag.hidden = false; winTag.textContent = (p * 100).toFixed(1) + '%'; winTag.style.color = col; winTag.style.borderColor = col;
   $('#results').classList.remove('stale');
   $('#results').innerHTML = `
@@ -847,12 +847,15 @@ function showResults(res) {
       <div class="kv">
         <div><b>${fmt(res.wins[0])} / ${fmt(res.wins[1])}${res.draws ? ' / ' + fmt(res.draws) : ''}</b><span>승 / 패${res.draws ? ' / 무' : ''} (${fmt(N)}회)</span></div>
         <div><b>${(res.rounds / N).toFixed(1)} R</b><span>평균 전투 길이</span></div>
-        <div><b>${fmt(dmgA)}</b><span>아군 평균 총 대미지</span></div>
+        ${boss != null ? `<div class="hot" title="보스의 생명이 실제로 줄어든 양입니다. 실드가 막은 대미지는 빠집니다."><b>${fmt(boss)}</b><span>보스가 받은 평균 대미지</span></div>` : ''}
+        <div${clones ? ' title="거울 분신에 준 대미지와, 그만큼 연결된 상대가 함께 잃은 생명을 둘 다 셉니다."' : ''}><b>${fmt(dmgA)}</b><span>아군 평균 총 대미지${clones ? ' (분신 포함)' : ''}</span></div>
         <div><b>${((res.timeouts / N) * 100).toFixed(1)}%</b><span>라운드 제한 초과</span></div>
         <div><b>${(res.alive[0] / N).toFixed(2)} / ${tA}</b><span>아군 평균 생존</span></div>
         <div><b>${(res.alive[1] / N).toFixed(2)} / ${tB}</b><span>상대 평균 생존</span></div>
         <div><b>${((res.hpLeft[0] / N) * 100).toFixed(0)}%</b><span>아군 평균 잔여 생명</span></div>
       </div>
+    </div>
+    <div class="card tbl-card">
       <div class="tblwrap"><table class="tbl"><thead><tr><th>유닛</th><th>평균 가한 대미지</th><th>받은 대미지</th><th>처치</th><th>생존율</th></tr></thead><tbody>
         ${rows.map((r) => `<tr class="${r.team ? 'b' : 'a'}"><td><span class="dot"></span>${esc(r.name)}${r.n > 1 ? ' ×' + r.n : ''}</td><td><span class="bar" style="width:${Math.round((r.dmg / maxD) * 90)}px"></span>${fmt(r.dmg)}</td><td>${fmt(r.taken)}</td><td>${r.kills.toFixed(2)}</td><td>${((r.alive / r.n) * 100).toFixed(0)}%</td></tr>`).join('')}
       </tbody></table></div>
