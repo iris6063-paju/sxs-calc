@@ -21,7 +21,7 @@ const TYPE_KO = ['일반', '정예', '보스'];
 // advanced stats laid out like the game's Character Stats screen: "%" with the number after its "+" sign beside it,
 // plain percents, flat numbers, then affinity and aegis per element
 const ADV_PAIRS = [['critRate', '치명타율'], ['critDmg', '치명타 대미지'], ['critRes', '치명타 저항'], ['blockRate', '막기율'], ['blockEff', '막기 대미지 저항'], ['acc', '명중']];
-const ADV_PCT = [['dmgBoost', '대미지 보너스'], ['dmgRes', '대미지 저항'], ['healBoost', '치유 보너스'], ['pvpAdd', 'PvP 대미지 보너스'], ['pvpRes', 'PvP 대미지 저항'], ['pveAdd', 'PvE 대미지 보너스'], ['pveRes', 'PvE 대미지 저항']];
+const ADV_PCT = [['dmgBoost', '대미지 보너스'], ['dmgRes', '대미지 저항'], ['healBoost', '치유 보너스'], ['pvpAdd', '캐릭터 대미지 증가'], ['pvpRes', '유저 대미지 저항'], ['pveAdd', '몬스터 대미지 증가'], ['pveRes', '몬스터 대미지 저항']];
 const ADV_RAW = [['effHitV', '효과 적중'], ['effResV', '효과 저항'], ['mastery', '원소 마스터리'], ['res', '원소 저항'], ['phyMastery', '물리 마스터리'], ['phyRes', '물리 저항']];
 const ADV_EL = [['wind', '바람'], ['water', '물'], ['fire', '불'], ['light', '빛'], ['dark', '어둠']];
 const ADV_KEYS = new Set([...ADV_PAIRS.flatMap(([k]) => [k, k + 'V']), ...ADV_PCT.map(([k]) => k), ...ADV_RAW.map(([k]) => k), ...ADV_EL.flatMap(([e]) => ['aff_' + e, 'aeg_' + e]), 'dodge']);
@@ -476,7 +476,7 @@ function heroHtml(u) {
         <div class="note" style="margin:6px 0">「%」 옆 칸은 능력치 화면에서 + 뒤에 붙는 수치입니다(예: 치명타율 30.5% + 12,000 → 30.5와 12000). 수치는 랭크 기준값으로 %로 바꿔 더합니다. 레벨이 랭크 상한을 넘으면 기준값도 레벨에 따라 커집니다.</div>
         <div class="advpairs">${ADV_PAIRS.map(([k, label]) => `<label class="f"><span>${label} %</span><span class="pair"><input type="number" data-adv="${k}" value="${u.adv[k] ?? ''}" placeholder="${HERO_DEFAULTS[k]}"><b>+</b><input type="number" data-adv="${k}V" value="${u.adv[k + 'V'] ?? ''}" placeholder="0"></span></label>`).join('')}</div>
         <div class="grid3">${ADV_PCT.map(([k, label]) => `<label class="f"><span>${label} %</span><input type="number" data-adv="${k}" value="${u.adv[k] ?? ''}" placeholder="0"></label>`).join('')}${ADV_RAW.map(([k, label]) => `<label class="f"><span>${label}</span><input type="number" data-adv="${k}" value="${u.adv[k] ?? ''}" placeholder="0"></label>`).join('')}</div>
-        <div class="advel"><span></span>${ADV_EL.map(([, ko]) => `<b>${ko}</b>`).join('')}<span>친화력</span>${ADV_EL.map(([e]) => `<input type="number" data-adv="aff_${e}" value="${u.adv['aff_' + e] ?? ''}" placeholder="0">`).join('')}<span>가호</span>${ADV_EL.map(([e]) => `<input type="number" data-adv="aeg_${e}" value="${u.adv['aeg_' + e] ?? ''}" placeholder="0">`).join('')}</div>
+        <div class="advel"><span></span>${ADV_EL.map(([, ko]) => `<b>${ko}</b>`).join('')}<span>친화</span>${ADV_EL.map(([e]) => `<input type="number" data-adv="aff_${e}" value="${u.adv['aff_' + e] ?? ''}" placeholder="0">`).join('')}<span>가호</span>${ADV_EL.map(([e]) => `<input type="number" data-adv="aeg_${e}" value="${u.adv['aeg_' + e] ?? ''}" placeholder="0">`).join('')}</div>
         ${u.adv.dodge ? `<div class="grid3"><label class="f"><span>회피 % (능력치 화면에 없음)</span><input type="number" data-adv="dodge" value="${u.adv.dodge}"></label></div>` : ''}
       </details>
     </div></article>`;
@@ -610,7 +610,7 @@ const ocrHost = {
   apply(id, { base, adv }) {
     const f = findUnit(id); if (!f) return; const u = f.u;
     if (base.level) u.level = Math.max(1, Math.min(HERO_MAXLV, base.level)); for (const k of ['atk', 'hp', 'spd']) if (base[k] > 0) u[k] = base[k]; if (base.def >= 0) u.def = base.def;
-    for (const k in adv) if (ADV_KEYS.has(k) && Number.isFinite(adv[k])) u.adv[k] = adv[k];
+    for (const k in adv) if (ADV_KEYS.has(k)) { if (Number.isFinite(adv[k])) u.adv[k] = adv[k]; else if (adv[k] === null) delete u.adv[k]; } // null: the capture shows this stat without a + number
     openSet.add(u.uid); const card = document.querySelector(`.unit[data-uid="${u.uid}"]`); if (card) rerenderUnit(card, u).scrollIntoView({ block: 'nearest' }); touch();
   },
 };

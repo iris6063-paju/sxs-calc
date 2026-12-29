@@ -1,6 +1,6 @@
 // Stats read from screenshots: the parser behind js/ocr.js (numbers, names, layouts, votes, background removal).
 //   node tools/test_ocr.mjs
-import { numbers, readValue, matchLabel, parse, vote, settle, prep, isNum, sim } from '../js/ocrparse.js';
+import { numbers, readValue, matchLabel, parse, vote, merge, markCut, settle, prep, isNum, sim } from '../js/ocrparse.js';
 
 let n = 0, bad = 0;
 const eq = (name, a, b) => { n++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) { bad++; console.log(`✗ ${name}\n    got  ${x}\n    want ${y}`); } };
@@ -43,6 +43,19 @@ eq('level written together', got(row(0, [0, 'Lv.286'])), { level: 286 });
 eq('대미지 seen as Latin letters', got(row(0, [0, 'PvP CHO|X| 저항'], [600, '18.9%'])), { pvpRes: 18.9 });
 { const r = parse([...row(0, [0, '공격'], [600, '353']), ...row(50, [0, '공격'], [600, '391'])]).items; eq('a stat named in several rows is flagged', [r.length, r[0].check.includes('같은 이름이 여러 줄')], [1, true]); }
 { const r = parse(row(0, [0, '행운 수치'], [600, '77'])); eq('unknown rows are kept aside', [r.items.length, r.rest.length, r.rest[0].text], [0, 1, '77']); }
+
+// the Korean client's 「캐릭터 속성」 window, 종합 tab: its own names, totals without a "+ number"
+{ const rows = [['명중', '43%', 'acc', 43], ['대미지 보너스', '35.7%', 'dmgBoost', 35.7], ['대미지 저항', '22.4%', 'dmgRes', 22.4], ['캐릭터 대미지 증가', '12.8%', 'pvpAdd', 12.8], ['유저 대미지 저항', '8%', 'pvpRes', 8], ['몬스터 대미지 증가', '22.1%', 'pveAdd', 22.1], ['몬스터 대미지 저항', '21.1%', 'pveRes', 21.1], ['원소 저항', '29.8K', 'res', 29800],
+    ...['바람', '물', '불', '빛', '어둠'].flatMap((e, i) => [[e + ' 원소 친화', `7.${i}2K`, 'aff_' + ['wind', 'water', 'fire', 'light', 'dark'][i], 7020 + i * 100]]), ...['바람', '물', '불', '빛', 'OE'].map((e, i) => [e + ' 원소 가호', `6.${i}1K`, 'aeg_' + ['wind', 'water', 'fire', 'light', 'dark'][i], 6010 + i * 100])];
+  const r = parse(rows.flatMap(([k, v], i) => row(i * 50, [0, k], [600, v])));
+  eq('종합 tab: every row by its name in the client', Object.fromEntries(r.items.map((i) => [i.key, i.v])), Object.fromEntries(rows.map((x) => [x[2], x[3]]).sort((a, b) => r.items.findIndex((i) => i.key === a[0]) - r.items.findIndex((i) => i.key === b[0]))));
+  eq('… none left over, none flagged, no + part', [r.rest.length, r.items.filter((i) => i.check.length).map((i) => i.key), r.items.every((i) => i.plus == null)], [0, [], true]); }
+{ const r = parse([...row(0, [0, '치명타율'], [600, '14.3% +5,690']), ...row(50, [0, '명중'], [600, '19%'])]).items; eq('a missing + part among rows that have one is flagged', r.map((i) => i.check), [[], ['+ 수치 확인']]); }
+{ const mk = (key, v, y, h, check = []) => ({ key, v, plus: null, conf: 90, check, nbox: { x0: 0, x1: 50, y0: y, y1: y + h } }), a = markCut([mk('atk', 1, 0, 30), mk('def', 2, 60, 30), mk('hp', 3, 120, 30), mk('spd', 4, 180, 30), mk('res', 29, 240, 18, ['이름 확인'])]);
+  eq('a row cut by the edge of the list is marked', a.map((i) => !!i.cut), [false, false, false, false, true]);
+  eq('a first row without a comma is not', markCut([mk('atk', 1, 0, 30), mk('def', 2, 60, 35), mk('hp', 3, 120, 35), mk('spd', 4, 180, 30), mk('res', 5, 240, 35), mk('acc', 6, 300, 35)]).some((i) => i.cut), false);
+  eq('two rows of numbers are left alone', markCut([mk('atk', 1, 0, 30), mk('def', 2, 0, 30), mk('hp', 3, 0, 30), mk('spd', 4, 0, 30), mk('level', 5, 300, 30)]).some((i) => i.cut), false);
+  eq('… and gives way to the whole row of the other capture', merge([a, [mk('res', 29800, 90, 30)]]).filter((i) => i.key === 'res').map((i) => [i.v, i.check]), [[29800, []]]); }
 
 // several readings
 const it = (v, plus = null, check = [], conf = 90) => ({ key: 'critRate', v, plus, check, conf, text: '' });

@@ -1,6 +1,6 @@
 // 캡처로 능력치 입력: reads the game's stats screen from screenshots, inside this browser (nothing is uploaded).
 // tesseract.js (vendor/tesseract, about 8 MB) is fetched only when the first picture is added.
-import { prep, parse, vote, merge, settle, readValue, STATS, STAT } from './ocrparse.js';
+import { prep, parse, vote, merge, settle, markCut, readValue, STATS, STAT } from './ocrparse.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,6 +42,7 @@ export async function readShot(blob, say = () => {}) {
     q.fillStyle = '#fff'; q.fillRect(0, 0, c.width, c.height); q.imageSmoothingQuality = 'high'; q.drawImage(clean, b.x0 - h * 0.25, b.y0 - h * 0.2, b.x1 - b.x0 + h * 0.5, h * 1.4, pad, pad, c.width - pad * 2, c.height - pad * 2);
     settle(it, (await w.recognize(c)).data.text);
   }
+  markCut(items);
   // rows with a number but no known name, once each, unless a recognised stat already covers the spot
   const rest = [], hit = (a, b) => Math.abs((a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2) < 0.6 * Math.max(a.y1 - a.y0, b.y1 - b.y0) && a.x0 < b.x1 && b.x0 < a.x1;
   for (const r of spare.sort((a, b) => b.conf - a.conf)) if (r.conf >= 50 && /[가-힣]{2}|[A-Za-z]{3}/.test(r.label) && !items.some((it) => hit(it.nbox, r.nbox)) && !rest.some((o) => hit(o.nbox, r.nbox))) rest.push(r);
@@ -100,7 +101,7 @@ function add(files) {
 function collect() {
   const old = new Map(rows.filter((r) => r.key).map((r) => [r.key, r]));
   const all = shots.map((s, i) => s.items.map((it) => ({ ...it, check: [...it.check], shot: i })));
-  rows = merge(all).map((it) => { const o = old.get(it.key); return o && !o.check.length && it.check.length ? o : { ...it, on: true }; });
+  rows = merge(all).map((it) => { const o = old.get(it.key); return o && !o.check.length && it.check.length ? o : { ...it, on: !it.cut }; });
   shots.forEach((s, i) => { for (const r of s.rest) rows.push({ ...r, shot: i, key: null, on: false, free: true, v: null, plus: null, check: [] }); });
 }
 
@@ -117,7 +118,8 @@ function render() {
       <span class="ocr-flag">${esc(flag)}</span></div>`;
   };
   const miss = shots.length ? STATS.filter((s) => !rows.some((r) => r.key === s.key)) : [];
-  el.innerHTML = known.map(html).join('') + (free.length ? `<details class="ocr-free"><summary>이름을 알아보지 못한 줄 ${free.length}개 · 쓰려면 능력치를 골라 주세요</summary>${free.map(html).join('')}</details>` : '')
+  const pairs = known.filter((r) => r.key && STAT.get(r.key).kind === 'pair'), sum = pairs.length && pairs.every((r) => r.plus == null);
+  el.innerHTML = known.map(html).join('') + (sum ? '<div class="ocr-miss">「% + 수치」의 + 부분이 없는 화면(「종합」 탭)입니다. 넣으면 이 항목들의 + 칸은 비워집니다.</div>' : '') + (free.length ? `<details class="ocr-free"><summary>이름을 알아보지 못한 줄 ${free.length}개 · 쓰려면 능력치를 골라 주세요</summary>${free.map(html).join('')}</details>` : '')
     + (miss.length && !busy ? `<div class="ocr-miss">캡처에 없는 항목(지금 값 그대로 둡니다): ${miss.map((s) => s.ko).join(', ')}</div>` : '');
   for (const c of el.querySelectorAll('[data-crop]')) { // the piece of the capture the value came from
     const r = rows[+c.dataset.crop], s = shots[r.shot].src, b = r.box, pad = (b.y1 - b.y0) * 0.35, w = b.x1 - b.x0 + pad * 2, h = b.y1 - b.y0 + pad * 2, k = Math.min(2, 560 / w, 60 / h);
@@ -134,7 +136,7 @@ function apply() {
   const base = {}, adv = {};
   for (const r of rows) {
     if (!r.on || !r.key) continue; const st = STAT.get(r.key);
-    if (['level', 'atk', 'def', 'hp', 'spd'].includes(r.key)) { if (r.v != null) base[r.key] = r.v; } else { if (r.v != null) adv[r.key] = r.v; if (st.kind === 'pair' && r.plus != null) adv[r.key + 'V'] = r.plus; }
+    if (['level', 'atk', 'def', 'hp', 'spd'].includes(r.key)) { if (r.v != null) base[r.key] = r.v; } else { if (r.v != null) adv[r.key] = r.v; if (st.kind === 'pair') adv[r.key + 'V'] = r.plus ?? null; }
   }
   const n = rows.filter((r) => r.on && r.key).length; host.apply($('#ocrHero').value, { base, adv }); close(); host.toast(`캡처에서 ${n}개 능력치를 넣었습니다`);
 }

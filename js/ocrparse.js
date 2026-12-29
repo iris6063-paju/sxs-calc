@@ -20,18 +20,18 @@ export const STATS = [
   { key: 'dmgBoost', ko: '대미지 보너스', kind: 'pct', al: ['대미지 보너스', 'DMG Bonus', 'Damage Bonus', 'DMG Boost'] },
   { key: 'dmgRes', ko: '대미지 저항', kind: 'pct', al: ['대미지 저항', 'DMG RES', 'Damage Resistance'] },
   { key: 'healBoost', ko: '치유 보너스', kind: 'pct', al: ['치유 보너스', 'Healing Bonus', 'Heal Bonus'] },
-  { key: 'pvpAdd', ko: 'PvP 대미지 보너스', kind: 'pct', al: ['PvP 대미지 보너스', 'PvP DMG Bonus', 'PvP Damage Bonus'] },
-  { key: 'pvpRes', ko: 'PvP 대미지 저항', kind: 'pct', al: ['PvP 대미지 저항', 'PvP DMG RES', 'PvP Damage Resistance'] },
-  { key: 'pveAdd', ko: 'PvE 대미지 보너스', kind: 'pct', al: ['PvE 대미지 보너스', 'PvE DMG Bonus', 'PvE Damage Bonus'] },
-  { key: 'pveRes', ko: 'PvE 대미지 저항', kind: 'pct', al: ['PvE 대미지 저항', 'PvE DMG RES', 'PvE Damage Resistance'] },
+  { key: 'pvpAdd', ko: '캐릭터 대미지 증가', kind: 'pct', al: ['캐릭터 대미지 증가', '유저 대미지 증가', 'PvP 대미지 보너스', 'PvP DMG Bonus', 'PvP Damage Bonus'] },
+  { key: 'pvpRes', ko: '유저 대미지 저항', kind: 'pct', al: ['유저 대미지 저항', '캐릭터 대미지 저항', 'PvP 대미지 저항', 'PvP DMG RES', 'PvP Damage Resistance'] },
+  { key: 'pveAdd', ko: '몬스터 대미지 증가', kind: 'pct', al: ['몬스터 대미지 증가', 'PvE 대미지 보너스', 'PvE DMG Bonus', 'PvE Damage Bonus'] },
+  { key: 'pveRes', ko: '몬스터 대미지 저항', kind: 'pct', al: ['몬스터 대미지 저항', 'PvE 대미지 저항', 'PvE DMG RES', 'PvE Damage Resistance'] },
   { key: 'effHitV', ko: '효과 적중', kind: 'flat', al: ['효과 적중', 'Effect Hit', 'Effect Hit Rate'] },
   { key: 'effResV', ko: '효과 저항', kind: 'flat', al: ['효과 저항', 'Effect RES', 'Effect Resistance'] },
   { key: 'mastery', ko: '원소 마스터리', kind: 'flat', al: ['원소 마스터리', 'Elemental Mastery'] },
   { key: 'res', ko: '원소 저항', kind: 'flat', al: ['원소 저항', 'Elemental RES', 'Elemental Resistance'] },
   { key: 'phyMastery', ko: '물리 마스터리', kind: 'flat', al: ['물리 마스터리', 'Physical Mastery'] },
   { key: 'phyRes', ko: '물리 저항', kind: 'flat', al: ['물리 저항', 'Physical RES', 'Physical Resistance'] },
-  ...ELS.map(([e, ko]) => ({ key: 'aff_' + e, ko: ko + ' 친화력', kind: 'flat', el: 1, al: [] })),
-  ...ELS.map(([e, ko]) => ({ key: 'aeg_' + e, ko: ko + ' 가호', kind: 'flat', el: 1, al: [] })),
+  ...ELS.map(([e, ko]) => ({ key: 'aff_' + e, ko: ko + ' 원소 친화', kind: 'flat', el: 1, al: [] })),
+  ...ELS.map(([e, ko]) => ({ key: 'aeg_' + e, ko: ko + ' 원소 가호', kind: 'flat', el: 1, al: [] })),
 ];
 export const STAT = new Map(STATS.map((s) => [s.key, s]));
 
@@ -151,10 +151,10 @@ function readLabel(ws0) {
     const part = ws.slice(i), txt = part.map((w) => w.t).join(''); if (!jamo(txt)) continue;
     let cost = 0, junk = false; for (const w of ws.slice(0, i)) { const j = jamo(w.t).length; cost += j === 0 ? 0 : j <= 2 ? 0.04 : 0.2; if (j > 1) junk = true; }
     const last = part[part.length - 1].t, pre = part.slice(0, -1).map((w) => w.t).join('');
-    // "바람 친화력" / "불 가호", also written without a space
-    for (const [fam, kos] of [['aff_', ['친화력', 'Affinity']], ['aeg_', ['가호', 'Aegis']]]) for (const ko of kos) {
+    // "바람 원소 친화" / "불 원소 가호" (the game's 종합 tab), "바람 친화력", also written without a space
+    for (const [fam, kos] of [['aff_', ['친화', '친화력', 'Affinity']], ['aeg_', ['가호', 'Aegis']]]) for (const ko of kos) {
       let s = sim(last, ko), p = pre; if (s < 0.7 && !pre && last.length > ko.length) { const c = sim(last.slice(-ko.length), ko); if (c >= 0.7) { s = c; p = last.slice(0, -ko.length); } }
-      if (s < 0.7 || part.length > 3) continue;
+      if (s < 0.7 || part.length > 3) continue; p = p.replace(/원소$/, '');
       let el = null, es = 0, e2 = 0; for (const [e, k, en] of ELS) { const q = Math.max(sim(p, k), sim(p, en)); if (q > es) { e2 = es; es = q; el = e; } else if (q > e2) e2 = q; }
       const sure = es === 1, ok = sure || (es >= 0.6 && es - e2 >= 0.25), sc = s - cost + (ok ? 0.05 : -0.02);
       if (!b || sc > b.sc) b = { sc, fam, el: ok ? el : null, sure, s, m: 1, junk, ws: part };
@@ -204,9 +204,11 @@ export function parse(words) {
     const votes = {}; rows.forEach((r, i) => { if (r.el) { const o = idx(r.el) - i; votes[o] = (votes[o] || 0) + (r.check.includes('이름 확인') ? 1 : 2); } });
     const off = Object.keys(votes).length ? +Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0] : rows.length === 5 ? 0 : null;
     if (off == null) continue;
-    rows.forEach((r, i) => { const e = ELS[i + off]; if (!e) return; if (r.el === e[0]) { if (votes[off] >= 6) r.check = r.check.filter((c) => c !== '이름 확인'); return; } if (r.el && !r.check.includes('이름 확인')) return; r.el = e[0]; r.key = fam + e[0]; if (!r.check.includes('이름 확인')) r.check.push('이름 확인'); });
+    rows.forEach((r, i) => { const e = ELS[i + off]; if (!e) return; if (r.el === e[0]) { if (votes[off] >= 6) r.check = r.check.filter((c) => c !== '이름 확인'); return; } if (r.el && !r.check.includes('이름 확인')) return; r.el = e[0]; r.key = fam + e[0]; if (rows.length === 5 && votes[off] >= 8) r.check = r.check.filter((c) => c !== '이름 확인'); /* four of five named, in order: the fifth is certain */ else if (!r.check.includes('이름 확인')) r.check.push('이름 확인'); });
   }
   const done = []; for (const it of items) (it.key ? done : rest).push(it);
+  // the 종합 tab has no "+ number" at all; where some rows have one, a row without it may have lost it
+  const pairs = done.filter((i) => STAT.get(i.key).kind === 'pair'); if (pairs.some((i) => i.plus != null)) for (const i of pairs) if (i.plus == null) i.check.push('+ 수치 확인');
   // one capture naming the same stat in several rows with different values is a list of something else (a level-up preview)
   for (const it of done) if (done.some((o) => o.key === it.key && (o.v !== it.v || (o.plus ?? null) !== (it.plus ?? null)))) it.check.push('같은 이름이 여러 줄');
   return { items: merge([done]), rest };
@@ -216,10 +218,20 @@ export function merge(lists) {
   const by = new Map();
   for (const it of lists.flat()) {
     const o = by.get(it.key); if (!o) { by.set(it.key, it); continue; }
-    const same = o.v === it.v && (o.plus ?? null) === (it.plus ?? null), a = o.check.length - it.check.length || (it.conf - o.conf) / 100, win = a > 0 ? it : o;
-    if (!same && !win.check.includes('두 번 다르게 읽힘')) win.check = [...win.check, '두 번 다르게 읽힘']; by.set(it.key, win);
+    const same = o.v === it.v && (o.plus ?? null) === (it.plus ?? null), a = (o.cut ? 9 : 0) - (it.cut ? 9 : 0) || o.check.length - it.check.length || (it.conf - o.conf) / 100, win = a > 0 ? it : o;
+    const lose = win === o ? it : o, sure = lose.cut || (!win.check.length && lose.check.length); // a doubtful reading does not cast doubt on a clean one
+    if (!same && !sure && !win.check.includes('두 번 다르게 읽힘')) win.check = [...win.check, '두 번 다르게 읽힘']; by.set(it.key, win);
   }
   const ord = new Map(STATS.map((s, i) => [s.key, i])); return [...by.values()].sort((a, b) => ord.get(a.key) - ord.get(b.key));
+}
+
+/** a row half hidden by the edge of the scrolling list: the first or last number, lower than every number between them */
+export function markCut(items) {
+  const h = (i) => i.nbox.y1 - i.nbox.y0, y = (i) => (i.nbox.y0 + i.nbox.y1) / 2, ys = items.map(y), lo = Math.min(...ys), hi = Math.max(...ys), edge = (i) => y(i) < lo + h(i) / 2 || y(i) > hi - h(i) / 2;
+  const mid = items.filter((i) => !edge(i)); if (mid.length < 3) return items; // the main screen's two rows have nothing to compare with
+  const min = Math.min(...mid.map(h)); // "9,874" stands taller than "13.8K": only the lowest counts
+  for (const i of items) if (edge(i) && h(i) < 0.91 * min) { i.cut = true; i.check = ['잘린 줄']; }
+  return items;
 }
 
 /** several readings of one capture: the value most of them agree on wins; a lone or contested one stays flagged */
