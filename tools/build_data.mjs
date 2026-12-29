@@ -128,7 +128,7 @@ function parseText(d) {
   else if ((m = /(?:missiles|bolts) within a (\d+)[×x](\d+) grid area in front/.exec(d))) o.tg = { t: 'F', w: +m[1], h: +m[2] };
   else if ((m = /all enemies (?:within|in) (?:a |an )?(\d+)[×x](\d+) grid(?: area)? (?:in front|in the front|to the caster's|in t)/.exec(d))) o.tg = { t: 'F', w: +m[1], h: +m[2] };
   else if ((m = /all enemies (?:within|in) (?:a |an )?(\d+)[×x](\d+) grid(?: area)? (?:around|on both sides)/.exec(d))) o.tg = { t: 'Q', r: 1 };
-  else if ((m = /all enemies (?:within|in) (?:a |an )?(\d+)[×x](\d+) grid(?: area)? of the caster/.exec(d))) o.tg = { t: 'F', w: Math.min(+m[1], +m[2]), h: Math.max(+m[1], +m[2]) };
+  else if ((m = /all enemies (?:within|in) (?:a |an )?(\d+)[×x](\d+) grid(?: area)? of the caster/.exec(d))) o.tg = { t: 'F', w: +m[1], h: +m[2] };
   else if ((m = /all enemies within a (\d+)-grid (square|circular) area/.exec(d))) o.tg = { t: m[2] === 'square' ? 'Q' : 'A', r: +m[1] };
   else if ((m = /all enemies (?:within|in) (\d+) grids? (?:of the caster|on either side)/.exec(d))) o.tg = { t: 'A', r: +m[1] };
   else if ((m = /(?:bolts|times) within (\d+) grids? of the caster/.exec(d))) o.tg = /all enemies/.test(d) ? { t: 'A', r: +m[1] } : { t: 'S', r: +m[1] };

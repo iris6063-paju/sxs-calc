@@ -71,6 +71,13 @@ const stOn = (f, k, pred = () => true) => f.ev.filter((e) => e.e === 'st' && e.o
   // Earth's Shake is Taowu's only square-area (Q) skill
   const quake = (from, to) => f.ev.slice(from, to).filter((e) => e.e === 'cast' && e.u === mob.id && e.sh === 'Q').length;
   ok(esI >= 0 && rageAt >= 0 && quake(0, rageAt) === 0 && quake(rageAt) > 0, `Taowu: Rage is cast, Earth's Shake waits for it (${quake(rageAt)} after)`);
+  // a 3×3 body's front, square and reach are counted from its edge (game cells of Claw Swipe: [-1..1, 2]); counted from
+  // the centre, the body covered its own front and the boss hardly attacked
+  const atk = f.ev.filter((e) => e.e === 'cast' && e.u === mob.id && e.tg && e.tg.length && f.U[e.tg[0]].team === 0).length;
+  ok(mob.sz === 3 && atk >= 40, `Taowu (3×3) reaches past its own body: ${atk} attacks in 20 rounds`);
+  // "within a 2×1 grid area of the caster" is 2 wide, 1 deep (game cells [0..1, 2])
+  const side = [['Inkape', 'Arm Lancer', 2], ['Horned Toad', 'Ram Rush', 2], ['Swordlion', 'Sword Control (Greatsword)', 3], ['Chaos Hound', 'Wild Claws', 3]].map(([en, n, w]) => ALL_MOBS.filter((m) => m.en === en).flatMap((m) => m.sk.filter((s) => s.en === n && s.tg.t === 'F')).every((s) => s.tg.w === w && s.tg.h === 1));
+  ok(side.every(Boolean), 'A×B areas of the caster are A wide and B deep');
   const g = fight('Swordlion', { rounds: 24 });
   const sw = g.ev.filter((e) => e.e === 'cast' && /^자세 전환/.test(e.n)).map((e) => e.n);
   ok(sw.length >= 2 && sw[0].endsWith('대검') && sw[1].endsWith('쌍검'), `Swordlion: Stance Switch alternates (${sw.slice(0, 3).join(', ')})`);

@@ -1,7 +1,7 @@
 // 환상계단: every floor's monsters (levels, rank, stats) and that each floor can be fought
 // node tools/test_fantasia.mjs
 import { MAPS } from '../js/gamedata.js';
-import { ALL_MOBS, floorFoes, mobStats, mapOf, MOB, heroBase, prepare, monteCarlo, floorPower } from '../js/engine.js';
+import { ALL_MOBS, floorFoes, mobStats, mapOf, MOB, heroBase, prepare, monteCarlo } from '../js/engine.js';
 let bad = 0;
 const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const n = MAPS.reduce((v, m) => v + m.floors.length, 0), mob = (u) => ({ kind: 'mob', uid: u.key + u.level, ...u });
@@ -42,10 +42,11 @@ ok(n === 585, `${n} floors`);
   }
   ok(!err && won === n, `an overwhelming hero clears ${won} of ${n} floors, ${err} errors`);
 }
-// the recommended Power is shown beside each floor; it does not change the damage
+// bodies from the game data: normal monsters one cell, elites 2×2, bosses 3×3 (Hieromon carry their own size)
 {
-  let n = 0, none = 0; const down = [];
-  for (const m of MAPS) for (let f = 1; f <= m.floors.length; f++) { const p = floorPower(m.id, f); n++; if (!(p > 0)) none++; if (f > 1 && p < floorPower(m.id, f - 1)) down.push(m.id + ' ' + f); }
-  ok(n === 585 && !none && down.join() === 'fa1 31,fa1 101', `${n} floors carry a recommended Power; it falls only where the game data does (${down.join(', ')})`);
+  const sz = (key) => prepare({ mode: 'pve', teams: [[{ kind: 'hero', uid: 'h', name: 'h', cls: 'Fashi', level: 40, atk: 1e4, def: 1e4, hp: 1e5, spd: 1e4, skills: [], charms: [] }], [{ kind: 'mob', uid: 'm', key, level: 60, count: 1 }]] }).units[1].sz;
+  const got = [[], [], []];
+  for (const m of ALL_MOBS) if (m.map && !m.sz && !m.raid && got[m.ty].length < 25) got[m.ty].push(sz(m.k));
+  ok(got.every((a, i) => a.length && a.every((s) => s === i + 1)), `bodies: normal 1×1, elite 2×2, boss 3×3 (${got.map((a) => a.length).join(' / ')} checked)`);
 }
 console.log(bad ? `${bad} FAILED` : 'all 환상계단 tests passed'); process.exit(bad ? 1 : 0);

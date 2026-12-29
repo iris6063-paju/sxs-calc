@@ -7,6 +7,7 @@ import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
 import { PET_MAT, PET_SUPF } from './petmat.js';
 import { MOB_BASE } from './mobbase.js';
 import { MOB_REAL, MOB_FXR, MOB_PVR } from './mobkits.js';
+import { POWER } from './power.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -87,6 +88,29 @@ export function floorFoes(mapId, floor) {
 }
 /** the Power a Fantasia Ascent floor recommends (shown on the floor in the game), 0 when unknown */
 export const floorPower = (mapId, floor) => { const m = MAP.get(mapId); return (m && m.pw && m.pw[clamp(floor, 1, m.floors.length) - 1] * 1000) || 0; };
+/** A character's Power estimated from its stats screen (h: a setup's hero, advanced stats spread on it) and the ranks
+ *  of its equipped skills — within 6% (1.6% on average) of 47 real sheets around Lv180 (tools/build_power.mjs), and
+ *  10% over for one Gold-rank character checked. The number typed in from the game replaces it. */
+export function powerEst(h) {
+  const lv = clamp(Math.round(+h.level || 1), 1, POWER.B.length - 1), sr = POWER.promo[h.rank] ? h.rank : /^(Godtouched|Demigod)/.test(h.rank || '') ? 'Godtouched1_3' : subOfLevel(lv);
+  const t = POWER.promo[sr] || POWER.promo.Gold3, B = POWER.B[lv] + t[0], c = POWER.cur[t[1]], f = c[Math.min(lv, c.length - 1)];
+  const g = (k) => { const v = h[k]; return v != null && v !== '' && isFinite(+v) ? +v : HERO_DEFAULTS[k] || 0; }, sum = (...ks) => ks.reduce((s, k) => s + g(k), 0);
+  const EK = ['wind', 'water', 'fire', 'light', 'dark'];
+  const flat = 2.5 * sum('atk', 'def', 'mastery', 'phyMastery', 'res', 'phyRes', 'effHitV', 'effResV') + 0.5 * g('hp') + 3.125 * g('spd') + f * EK.reduce((s, e) => s + g('aff_' + e) + g('aeg_' + e), 0)
+    + 4.1667 * sum('critRateV', 'critResV', 'blockRateV', 'accV');
+  const pct = 0.625 * sum('critRate', 'critRes', 'blockRate', 'acc', 'pvpAdd', 'pvpRes', 'pveAdd', 'pveRes') + 0.416 * (Math.max(0, g('critDmg') - 50) + Math.max(0, g('blockEff') - 100)) + 1.25 * sum('dmgBoost', 'dmgRes') + 0.3125 * g('healBoost');
+  const rk = [...(h.skills || []), ...(h.charms || [])].filter((x) => x && x.rank && !x.custom).map((x) => +x.rank), r = rk.length ? rk.reduce((a, b) => a + b, 0) / rk.length : 0;
+  return Math.round(flat + (B * pct) / 100 + POWER.K * r * B);
+}
+/** The Power rule of a PvE stage: x = (Power − recommended) / recommended → [DMG dealt, DMG taken] multipliers of the
+ *  character. Bands from the game's settings; the client's hits followed them within 0.1% (purrwikimania.com, 7 saved
+ *  Bond Odyssey fights). Stages at Lv10 or lower have none. */
+export function powerGap(power, rec, stageLv = 100) {
+  if (!(power > 0 && rec > 0)) return [1, 1];
+  const row = POWER.supp.find(([lo, hi]) => stageLv >= lo && stageLv <= hi) || POWER.supp[POWER.supp.length - 1];
+  const at = (x) => { let b = null; for (const e of row[2]) if (x > e[0] && (!b || e[0] > b[0])) b = e; const v = b ? Math.min(1, b[1] * x + b[2]) : 0; return v > 0 ? 1 + v : 1 / (1 - v); };
+  const x = (power - rec) / rec; return [at(x), at(-x)];
+}
 export function mobStats(key, level, sr) {
   const mob = MOB.get(key);
   const cls = mob.map ? mapOf(mob, sr).cls[mob.pg] : (RPG[mob.pg] || {})[sr || mob.sr] ?? (RPG[mob.pg] || {})[mob.sr];
@@ -227,6 +251,7 @@ function buildHero(d, opts) {
   // Damage(): the defender's rank divides the skill DMG it takes (no rank set: the lowest sub-rank of the level)
   u.sub = sr || subOfLevel(u.level); setSdr(u, sdrOf(u.sub, u.level));
   // the ranks of the equipped Techniques and Charms (Beauty of Balance II compares their average with the server's)
+  u.power = +d.power > 0 ? +d.power : powerEst(d); // for a stage's recommended Power
   u.skRanks = [...(d.skills || []), ...(d.charms || [])].filter((x) => x && !x.custom && x.id).map((x) => clamp(x.rank || 1, 1, 34));
   const vb = sr ? rankBaseAt(sr, u.level, 2) : LV.crit[l0] || 1, eb = sr ? rankBaseAt(sr, u.level, 3) : LV.eres[l0] || 1, num = (v) => (v != null && v !== '' ? +v || 0 : null);
   u.critRate += (num(d.critRateV) || 0) / vb; u.critRes += (num(d.critResV) || 0) / vb; u.blockRate += (num(d.blockRateV) || 0) / vb; u.acc += (num(d.accV) || 0) / vb;
@@ -474,9 +499,9 @@ export function mobHitCoef(s, mc = 1) {
 function buildMob(key, level, opts, sr, fix, uws) {
   const mob = MOB.get(key), st = Array.isArray(fix) && fix.length >= 14 ? stFrom(fix, level) : mobStats(key, level, sr);
   if (!st) throw new Error(`${mob.ko}: 이 레벨·랭크의 능력치 자료가 없습니다`);
-  // body size: Hieromon (신수 시련) 4×4 / 5×5 from the game data (mob.sz); other bosses have no public body
-  // data and stand on 2×2 (assumption: the game's dash text names bodies "larger than 4 grids", so 4-cell bodies exist)
-  const sz = mob.sz || (mob.ty === 2 ? 2 : 1);
+  // body size from the game data (GridTransformComponent bodies, purrwikimania.com): Hieromon 4×4 / 5×5 (mob.sz), every
+  // other boss with data 3×3 (72 of our 78), every elite 2×2 (66 of 66), normal monsters one cell
+  const sz = mob.sz || (mob.ty === 2 ? 3 : mob.ty === 1 ? 2 : 1);
   const u = { kind: 'mob', name: mob.ko, key, level, move: mob.raid ? mob.raid.move : 4, sz, big: sz > 1, ty: mob.ty, er: mob.er || null, affEl: {}, healUp: 0, lsAll: 0, ch: null, uws: !!uws, raid: !!mob.raid, kit: !!mob.kit };
   u.atk = st.atk; u.def = st.def; u.hpMax = st.hp; u.spd = st.spd;
   for (const k of PCT) u[k] = (st[k] || 0) / 100;
@@ -654,6 +679,14 @@ export function prepare(setup) {
   for (const u of lead) u.spdS = u.rk ? speedScale(u.rk) : known.length ? Math.max(...known) : speedScale(rankGroup(subOfLevel(u.level)));
   for (const u of units) if (u.owner != null) u.spdS = u.kind === 'mob' && u.rk ? speedScale(u.rk) : units[u.owner].spdS;
   const pvp = setup.mode === 'pvp';
+  // the stage's recommended Power: each character by its own Power, its Fantomon and summons by their owner's
+  const rec = !pvp && +setup.recPower > 0 ? +setup.recPower : 0;
+  if (rec) {
+    const slv = Math.max(1, ...units.filter((u) => u.kind === 'mob').map((u) => Math.floor(u.level)));
+    for (const u of units) if (u.power > 0) u.pg = powerGap(u.power, rec, slv);
+    for (const u of units) if (u.petI != null && u.pg) units[u.petI].pg = u.pg;
+    for (const u of units) if (u.owner != null && units[u.owner].pg && u.kind !== 'mob') u.pg = units[u.owner].pg;
+  }
   // prank: the party's rank group for the PvE rank gap (null = same rank as each monster, no gap)
   // days: server age, for Beauty of Balance II's expected skill rank (purrwikimania.com's default 150)
   const days = setup.serverDays != null && setup.serverDays !== '' && isFinite(+setup.serverDays) ? Math.max(0, Math.round(+setup.serverDays)) : 150;
@@ -877,7 +910,9 @@ export function simulate(P, seed, log) {
     let f = g ? 1 + (ag > 20 ? 0.1 : 0.04 * Math.min(4, ag)) : 1;
     f = g > 0 ? f : g < 0 ? 1 / f : 1;
     // a character's own rank (stats screen) or the party rank picked in the settings; a monster's from its sub-rank
-    if (!P.pvp) { const ra = a.kind === 'mob' ? a.rk : a.rk || P.prank, rb = t.kind === 'mob' ? t.rk : t.rk || P.prank; if (ra && rb) f *= rankGap(ra, rb, a.demon || t.demon); }
+    if (!P.pvp) { const ra = a.kind === 'mob' ? a.rk : a.rk || P.prank, rb = t.kind === 'mob' ? t.rk : t.rk || P.prank; if (ra && rb) f *= rankGap(ra, rb, a.demon || t.demon);
+      // the stage's Power rule, off for a character whose rank is above the monster's
+      const h = a.kind === 'mob' ? t : a; if (h.pg && (a.kind === 'mob') !== (t.kind === 'mob') && !(ra && rb && RANK_ORDER.indexOf(h === a ? ra : rb) > RANK_ORDER.indexOf(h === a ? rb : ra))) f *= h === a ? h.pg[0] : h.pg[1]; }
     return f;
   }
 
@@ -914,7 +949,7 @@ export function simulate(P, seed, log) {
     // Decoy Clone: the HP it loses, the linked unit loses too (True DMG; shields still take it)
     if (t.clone && hpDmg > 0 && U[t.link] && U[t.link].alive) applyDamage(a, U[t.link], Math.max(1, Math.floor(hpDmg * (t.linkV || 1))), { el: o.el, kind: 4, link: 1 });
     if (t.hp <= 0) { kill(t, a); return hpDmg; }
-    if (ga) { pvLabel(t, '수호천사'); unseal(t, U[t.petI].sup); }
+    if (ga) { pvLabel(t, '수호천사'); gaEnd(t); }
     // Shadow Form: DMG dealt up, and "combat skill cooldowns reduced by 2 turns"
     if (shadow) { t.shadowF = 1; pvLabel(t, '섀도우 형태'); addStatus(t, { k: 'dmgUp', v: t.ch.shadowVeng, f: t.ch.shadowVengF || 0, exp: t.turnNo + 1, buff: true, nd: 1, shadow: 1 }); if (t.cds) for (let i = 0; i < t.cds.length; i++) t.cds[i] = Math.max(0, t.cds[i] - 2); }
     if (hadShield && t.shield <= 0 && t.ch && t.ch.ripple && !B.over) chRipple(t);
@@ -1224,13 +1259,19 @@ export function simulate(P, seed, log) {
   /** does one cell lie in a caster-anchored area (A / Q / F) */
   /** distance from a caster standing at (x, y) to a cell: from the nearest cell of its body */
   const dAt = (c, x, y, ax, ay) => { if (!(c && c.sz > 1)) return dist(x, y, ax, ay); let m = 99; for (const [dx, dy] of fpOf(c)) m = Math.min(m, Math.abs(x + dx - ax) + Math.abs(y + dy - ay)); return m; };
+  /** distance from a caster standing at (x, y) to a unit, body to body */
+  const dFrom = (c, x, y, f) => { if (!(c.sz > 1)) return dU(f, x, y); let m = 99; for (const [dx, dy] of fpOf(c)) m = Math.min(m, dU(f, x + dx, y + dy)); return m; };
   function cellIn(tg, cx, cy, aim, x, y, c) {
     const dx = x - cx, dy = y - cy;
     switch (tg.t) {
       // "within N grids of the caster": a large caster measures from its body (Terra's Cry rings the Chaos Tyrant's 5×5)
       case 'A': { const d = c && c.sz > 1 ? dAt(c, cx, cy, x, y) : Math.abs(dx) + Math.abs(dy); return d <= tg.r && d > 0; }
-      case 'Q': return Math.max(Math.abs(dx), Math.abs(dy)) <= tg.r && (dx || dy);
-      case 'F': { const d = DIRS[aim]; const fw = dx * d[0] + dy * d[1]; if (fw < 1 || fw > tg.h) return false; const lat = dx * -d[1] + dy * d[0]; return tg.w % 2 ? Math.abs(lat) <= (tg.w - 1) / 2 : lat >= 0 && lat < tg.w; }
+      case 'Q': { if (c && c.sz > 1) { const lo = fpLo(c.sz), hi = lo + c.sz - 1, m = Math.max(lo - dx, dx - hi, lo - dy, dy - hi); return m > 0 && m <= tg.r; } return Math.max(Math.abs(dx), Math.abs(dy)) <= tg.r && (dx || dy); }
+      case 'F': { const d = DIRS[aim]; const fw = dx * d[0] + dy * d[1];
+        // a large body's front starts at the cell past its edge and lies across the body (Taowu 3×3, Claw Swipe 3×1:
+        // [-1..1, 2]; Inkape 2×2, Arm Lancer 2×1: [0..1, 2])
+        if (c && c.sz > 1) { const lo = fpLo(c.sz), edge = d[0] + d[1] > 0 ? lo + c.sz - 1 : -lo, a = (d[0] ? dy : dx) - lo - Math.floor((c.sz - tg.w) / 2); return fw > edge && fw <= edge + tg.h && a >= 0 && a < tg.w; }
+        if (fw < 1 || fw > tg.h) return false; const lat = dx * -d[1] + dy * d[0]; return tg.w % 2 ? Math.abs(lat) <= (tg.w - 1) / 2 : lat >= 0 && lat < tg.w; }
       default: return false;
     }
   }
@@ -1274,7 +1315,7 @@ export function simulate(P, seed, log) {
         if (d > reach) break;
         const x = u.x + dx, y = u.y + dy;
         if (d && !fits(u, x, y)) continue;
-        let inR = foes.filter((f) => { const dd = dU(f, x, y); return dd >= min && dd <= tg.r; });
+        let inR = foes.filter((f) => { const dd = dFrom(u, x, y, f); return dd >= min && dd <= tg.r; });
         if (!inR.length) continue;
         if (bigF && inR.some((f) => f.sz > 1)) inR = inR.filter((f) => f.sz > 1);
         const sc = safer(u, x, y);
@@ -1287,10 +1328,10 @@ export function simulate(P, seed, log) {
     if (tg.t === 'S') {
       const min = tg.min || 1;
       const c = [];
-      for (const f of foes) { const d = dU(f, u.x, u.y); const need = d > tg.r ? d - tg.r : d < min ? min - d : 0; if (need <= reach) c.push([need, f.hp / f.hpMax, f]); }
+      for (const f of foes) { const d = dFrom(u, u.x, u.y, f); const need = d > tg.r ? d - tg.r : d < min ? min - d : 0; if (need <= reach) c.push([need, f.hp / f.hpMax, f]); }
       c.sort((a, b) => bigF * ((b[2].sz || 1) - (a[2].sz || 1)) || (b[2].clone ? 1 : 0) - (a[2].clone ? 1 : 0) || a[0] - b[0] || a[1] - b[1]);
       for (const [, , f] of c) {
-        const cell = standCell(u, reach, (x, y) => { const d = dU(f, x, y); return d >= min && d <= tg.r; });
+        const cell = standCell(u, reach, (x, y) => { const d = dFrom(u, x, y, f); return d >= min && d <= tg.r; });
         if (cell) return { x: cell[0], y: cell[1], walk: Math.max(0, cell[2] - leap), targets: [f], cnt: new Map([[f.id, 1]]), ax: f.x, ay: f.y };
       }
       return null;
@@ -2073,6 +2114,13 @@ export function simulate(P, seed, log) {
     if (t.alive) tryStatus(a, t, { k: 'delay', v: 0.2, p: 0.5 });
   }
   /** Power Unsealed (status 24413) for the rest of the battle; one instance whether Guardian Angel saved or ran out */
+  /** Guardian Angel (핌핌) ends — after 3 turns, or at once when it has saved its bearer (the status ends with its one
+   *  deathSave): 50% of the lost HP comes back and Power Unsealed starts */
+  function gaEnd(t) {
+    const i = t.st.findIndex((s) => s.k === 'ga'); if (i >= 0) t.st.splice(i, 1);
+    heal(U[t.petI], t, (t.hpMax - t.hp) * 0.5);
+    unseal(t, U[t.petI].sup);
+  }
   function unseal(u, sp) {
     if (u.unsealed || !sp.unseal) return;
     u.unsealed = true;
@@ -2363,11 +2411,10 @@ export function simulate(P, seed, log) {
             if (sp.v.AttackScale) addStatus(u, { k: 'atkUp', v: u.atk * sp.v.AttackScale, exp: 1e9, buff: true, nd: 1 });
             if (sp.v.DefenceScale) addStatus(u, { k: 'defUp', v: u.def * sp.v.DefenceScale, exp: 1e9, buff: true, nd: 1 });
           }
-        } else if (sp.k === 'ga' && u.turnNo === 3) {
+        } else if (sp.k === 'ga' && u.turnNo === 3 && !u.gaSaved) {
           // Radiant Sanctuary: Guardian Angel ends → restore 50% of lost HP, Power Unsealed for the battle
           pvLabel(u, `${p.name} · 봉인 해제`);
-          heal(p, u, (u.hpMax - u.hp) * 0.5);
-          unseal(u, sp);
+          gaEnd(u);
         }
         // Fantasmia: 50 when the owner's turn ends
         if (u.alive && !B.over && p.mat && p.out) { u.energy += 50; if (u.energy >= p.mat.cap) spawnPet(u, p); }

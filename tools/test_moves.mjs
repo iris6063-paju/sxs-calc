@@ -24,13 +24,13 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
   ok(H6.every((m, i) => m && m.sz === want[i]), `Hieromon bodies ${H6.map((m) => m && `${m.en} ${m.sz}×${m.sz}`).join(', ')}`);
   const meta = roster({ mode: 'pve', teams: [[hero('Zhanshi', [10000])], [mob(boss), mob(orochi), mob(griffin), mob(small, { count: 6 })]] });
   const bossM = meta.find((u) => u.key === boss.k), oM = meta.find((u) => u.key === orochi.k), gM = meta.find((u) => u.key === griffin.k);
-  ok(bossM.sz === 2 && oM.sz === 5 && gM.sz === 4 && fpOf(oM).length === 25 && fpOf(gM).length === 16, `boss 2×2 (${boss.en}, assumed), Orochi 5×5, Griffin 4×4`);
+  ok(bossM.sz === 3 && fpOf(bossM).length === 9 && oM.sz === 5 && gM.sz === 4 && fpOf(oM).length === 25 && fpOf(gM).length === 16, `boss 3×3 (${boss.en}), Orochi 5×5, Griffin 4×4`);
   const cells = new Map(); let overlap = 0, wrongSide = 0, off = 0;
   for (const u of meta) if (!u.out) for (const [dx, dy] of fpOf(u)) { const x = u.x + dx, y = u.y + dy, k = y * 21 + x; if (cells.has(k)) overlap++; cells.set(k, u.id); if (u.team === 1 && y < 11) wrongSide++; if (x < 0 || x > 20 || y < 0 || y > 19) off++; }
   ok(!overlap && !wrongSide && !off, `no overlapping cells, all on their side and the board (${cells.size} cells)`);
 }
 // 2) "Large targets may take multiple hits": one hit per game hit config that touches the body.
-//    Water Assault is 4 rows of 3 cells (−25% per repeat): a 2×2 boss in front takes 2 hits, a 5×5 Hieromon 4.
+//    Water Assault is 4 rows of 3 cells (−25% per repeat): a 3×3 boss in front takes 3 hits, a 5×5 Hieromon 4.
 {
   const s = sk(10003);
   ok(s && s.multi && s.rep && s.rep.d === 0.25 && s.parts && s.parts.length === 4, 'Water Assault: multi, 25% repeat decay, 4 row configs');
@@ -38,7 +38,7 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
   const P = prepare({ mode: 'pve', roundCap: 3, teams: [[hero('Fashi', [10003, 10008], { cell: [10, 9], spd: b.spd * 50 })], [mob(boss, { cell: [10, 11] })]] }); // acts first; Slash brings it next to the boss, Water Assault follows
   const WA = s.ko;
   const r = simulate(P, 7, true), hits = castHits(r, P.units.findIndex((u) => u.kind === 'hero'), P.units.findIndex((u) => u.key === boss.k), WA);
-  ok(hits.length === 2, `Water Assault hits a 2×2 boss ${hits.length}× (rows it touches), damages ${hits.join(' / ')}`);
+  ok(hits.length === 3, `Water Assault hits a 3×3 boss ${hits.length}× (rows it touches), damages ${hits.join(' / ')}`);
   const P5 = prepare({ mode: 'pve', roundCap: 3, teams: [[heroAt(orochi.lv, 'Fashi', [10003, 10000], { cell: [10, 9] })], [mob(orochi, { cell: [10, 13] })]] });
   const r5 = simulate(P5, 7, true), h5 = castHits(r5, P5.units.findIndex((u) => u.kind === 'hero'), P5.units.findIndex((u) => u.key === orochi.k), WA);
   ok(h5.length >= 1 && h5.length <= 4, `Water Assault hits a 5×5 Hieromon ${h5.length}× (one per row it touches, never 12 cells), ${h5.join(' / ')}`);
@@ -66,7 +66,7 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
   ok(r.events.some((e) => e.e === 'move' && e.kb && P.units[e.u].team === 1), 'Forceful Charge knocks enemies back');
   const P2 = prepare({ mode: 'pve', roundCap: 4, teams: [[hero('Doushi', [10073], { cell: [10, 8] })], [mob(boss, { cell: [10, 11] })]] });
   const r2 = simulate(P2, 5, true), bid = P2.units.findIndex((u) => u.key === boss.k);
-  ok(!r2.events.some((e) => e.e === 'move' && e.kb && e.u === bid), 'a 2×2 boss is not knocked back');
+  ok(!r2.events.some((e) => e.e === 'move' && e.kb && e.u === bid), 'a 3×3 boss is not knocked back');
 }
 // 5) "Prioritizes large targets": Heavy Impact picks the boss over a closer small mob
 {
@@ -78,7 +78,7 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
 // 6) Monte Carlo still runs with large units and movement
 {
   const res = monteCarlo({ mode: 'pve', roundCap: 8, teams: [[hero('Doushi', [10016, 10073]), hero('Fashi', [10003, 10000])], [mob(boss), mob(small, { count: 4 })]] }, 120);
-  ok(res.n === 120 && !res.invalid, `Monte Carlo with a 2×2 boss: win ${(res.wins[0] / res.n * 100).toFixed(1)}%`);
+  ok(res.n === 120 && !res.invalid, `Monte Carlo with a 3×3 boss: win ${(res.wins[0] / res.n * 100).toFixed(1)}%`);
 }
 // 7) the game's keep-away AI: a ranged skill's last cast of the turn is made from the edge of its range
 {

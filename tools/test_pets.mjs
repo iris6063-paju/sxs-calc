@@ -70,8 +70,9 @@ for (const [en, kind] of [['Armopi', 'shield'], ['Luminarch Steed', 'buff']]) {
   ok(ev.some((e) => e.e === 'cast' && /봉인 해제/.test(e.n)), '핌핌 Guardian Angel ends → 봉인 해제');
   ok(ev.some((e) => e.e === 'cast' && /빛의 성역/.test(e.n)), '핌핌 (child) shows 빛의 성역 at the start of the battle');
 }
-// 6a) Guardian Angel's death save (status 25125 hook, limit 1): a fragile owner survives one lethal hit in its 3 turns,
-// with Power Unsealed (15% + the level-scaled value) right away
+// 6a) Guardian Angel's death save (status 25125 hook, limit 1): a fragile owner survives one lethal hit in its 3 turns;
+// the status ends with it, so 50% of the lost HP comes back and Power Unsealed (15% + the level-scaled value) starts at
+// once (a real battle report: the Fantomon healed about half the owner's Max HP within 2 turns)
 {
   const owner = { ...hero(null), cls: 'Dunjiashi', level: 114, rank: 'Silver3', atk: 185000, def: 1000, hp: 8000, spd: 184000 };
   const P = prepare({ mode: 'pve', roundCap: 10, teams: [[{ ...owner, pet: { id: pid('Aegiswing'), rank: 6, adult: false, atk: 19800, def: 19100, hp: 84300, spd: 15200 } }], [{ kind: 'mob', key: '3704|3', level: 130, sr: 'Silver3', count: 1, fix: [72e7, 109546, 142569, 58281, 11.43, 50, 5.71, 11.43, 100, 5.71, 5.02, 4.61, 2863, 2863, 0, 0, 0, 0, 1790, 1790, 1400, 2200] }]] });
@@ -79,6 +80,8 @@ for (const [en, kind] of [['Armopi', 'shield'], ['Luminarch Steed', 'buff']]) {
   ok(un && un.crit > 0.15 && un.acc > 0.15, `핌핌 Power Unsealed = 15% + level value: crit ${un && (un.crit * 100).toFixed(2)}%`);
   const runs = [0, 1, 2, 3, 4, 5].map((s) => simulate(P, 900 + s, true).events.filter((e) => e.e === 'cast' && e.u === 0 && e.n === '수호천사').length);
   ok(runs.every((n) => n === 1), `수호천사 saves the owner exactly once per fight (${runs.join(',')})`);
+  const after = [0, 1, 2, 3, 4, 5].map((s) => { const ev = simulate(P, 900 + s, true).events, i = ev.findIndex((e) => e.e === 'cast' && e.u === 0 && e.n === '수호천사'), near = ev.slice(i - 2, i + 5); return near.some((e) => e.e === 'heal' && e.t === 0 && Math.abs(e.v / (P.units[0].hpMax * 0.5) - 1) < 0.01) && near.some((e) => e.e === 'hit' && e.t === 0 && e.hp === 1) && !ev.some((e) => e.e === 'cast' && /봉인 해제/.test(e.n)); });
+  ok(after.every(Boolean), 'the save ends Guardian Angel: 50% of the lost HP back at once, no second ending at turn 3');
 }
 // 6b) a materialized Fantomon takes its stats from the owner (PetEntity, game data), not from the entered Fantomon
 // stats (a user's 핌핌: SPD 15,200 next to an owner at 187,000 never got a turn in 10 rounds), and acts with its skills

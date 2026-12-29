@@ -19,8 +19,9 @@
   레이드 보스 · 신수의 레벨별 능력치 표(`/assets/boss/<스테이지>_<클래스>.json`, 35개)에서 랭크 계열별 몹 원소 마스터리 · 친화력 기준값(BaseElementMaster · BaseElementAdd)을 `tools/build_mobbase.mjs` 로 `js/mobbase.js` 에 옮겼습니다(수치만, 2026-12-22).
   혼돈 침공 레이드 보스 혼돈의 폭군과 신수 6종의 스킬 정의(타격 구역 · 계수 · 쿨다운 · 넉백 · 무작위 낙하 · 조건, `tools/bosskits.mjs`)와 비전의 트리거 계수 · 상태 수치, 몬스터 정의(`/assets/enemies/chaos_ci.json`)도 같은 자료에서 옮겼습니다. 수치만 옮겼고 코드는 쓰지 않았습니다(한 타씩 처리하는 실행 규칙은 이 사이트 시뮬레이터의 설명을 참고해 새로 작성).
   혼돈의 폭군 3D 모델은 게임 아이콘(`/assets/monsters/G_3803.png`, 저장소 미포함 참고 이미지)을 참고해 GPT 6.1 sol이 설계했습니다.
-- **Purrwikimania 몹 스킬 자료(2026-12-29)** — https://www.purrwikimania.com/enemies
-  일반 몹 스킬 · 비전의 계수 · 쿨다운 · 크기(`/assets/odyssey/data.json`, `/assets/mirage/data.json`, `/assets/duel.json`)를 `tools/build_mobkits.mjs` 로 `js/mobkits.js` 에, 환상계단 층별 권장 전투력을 `js/gamedata.js` 에 옮겼습니다. 모두 수치만 옮겼습니다.
+- **Purrwikimania 전투력 · 몹 스킬 자료(2026-12-29)** — https://www.purrwikimania.com/power
+  권장 전투력에 따른 대미지 조정 표와 그 설명, 전투력 가중치 · 레벨 · 랭크별 기본 전투력, 추정 상수를 맞추는 데 쓴 상위권 공개 능력치(`/assets/fighters-holy-radiance.json`, 이름은 읽지도 옮기지도 않음)를 `tools/build_power.mjs` 로 `js/power.js` 에 옮겼습니다.
+  일반 몹 스킬 · 비전의 계수 · 쿨다운 · 크기(`/assets/odyssey/data.json`, `/assets/mirage/data.json`, `/assets/duel.json`)는 `tools/build_mobkits.mjs` 로 `js/mobkits.js` 에, 환상계단 층별 권장 전투력은 `js/gamedata.js` 에 옮겼습니다. 모두 수치만 옮겼습니다.
 - **Purrwikimania 결투 시뮬레이터** — https://www.purrwikimania.com/combat/duel
   배틀 화면 구성(행동 타임라인 · 한 행동씩 보기 · 전투 로그 · 전장 효과 표시 · 다시 볼 전투 고르기 · 시작 위치 지정)과 전장 모습(모래색 체크 타일 보드 → 「결투장 (게임풍)」 바닥)을 참고했습니다. 화면과 그림은 이 프로젝트에서 새로 만들었고, 그 사이트의 그림 · 코드는 쓰지 않았습니다.
   같은 사이트 자료(`/assets/duel.json`)에서 다음 수치를 옮겼습니다: 거리 유지 AI 대상 스킬(RangeType Far · DontKeepDistance), 소환 스킬의 소환수 정의(계승 비율 · 랭크 계수 · 고정치 커브 · 수명 · 위치 · 잠행 · 소환수 스킬의 타격 구역 · 계수 · 쿨다운 · 토템 오라), 거울 분신 정의, 작열 바닥 · 열상이 일으키는 스킬의 계수. 서브 랭크 기준값(능력치 화면의 수치 → % 환산)도 같은 사이트 자료입니다. 소환수 능력치 계산 순서 · 잠행 대상 규칙 · 수명 계산은 그 시뮬레이터의 설명문을 참고해 새로 작성했습니다.
