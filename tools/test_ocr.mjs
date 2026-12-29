@@ -1,6 +1,6 @@
 // Stats read from screenshots: the parser behind js/ocr.js (numbers, names, layouts, votes, background removal).
 //   node tools/test_ocr.mjs
-import { numbers, readValue, matchLabel, parse, vote, merge, markCut, openTab, bySource, settle, prep, isNum, sim } from '../js/ocrparse.js';
+import { numbers, readValue, matchLabel, parse, vote, merge, markCut, openTab, bySource, isCard, settle, prep, isNum, sim } from '../js/ocrparse.js';
 
 let n = 0, bad = 0;
 const eq = (name, a, b) => { n++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) { bad++; console.log(`✗ ${name}\n    got  ${x}\n    want ${y}`); } };
@@ -62,6 +62,11 @@ eq('대미지 seen as Latin letters', got(row(0, [0, 'PvP CHO|X| 저항'], [600,
   eq('open tab by its brightness', [openTab(tabs, lum('종합')), openTab(tabs, lum('세부')), openTab(tabs, () => 224), openTab(row(80, [0, '치명타율'], [600, '13.8%']), () => 224)], ['종합', '세부', null, null]);
   const src = (y, a, d, h) => [...row(y, [0, '공격'], [600, a]), ...row(y + 50, [0, '방어'], [600, d]), ...row(y + 100, [0, '생명'], [600, h])];
   eq('without the tabs, stats listed source by source are recognised', [bySource(parse([...src(0, '16.5K', '16.4K', '82.9K'), ...src(200, '18.4K', '13.7K', '71.4K')]).items), bySource(parse(src(0, '421K', '311K', '1.62M')).items)], [true, false]); }
+
+{ const w = [...row(0, [0, '마력격류']), ...row(50, [500, 'Lv.124']), ...row(100, [0, '치명타율'], [600, '24%+25.4K']), ...row(200, [0, '출처'])], full = [...row(0, [0, '치명타율'], [600, '49%']), ...row(50, [0, '치명타 대미지'], [600, '97.3%']), ...row(100, [0, '명중'], [600, '43%']), ...row(150, [0, '공격'], [600, '421K'])];
+  eq("a Charm's card is not the character", [isCard(w, parse(w).items), isCard(full, parse(full).items)], [true, false]); }
+eq('levels of the skill icons are not the level', [got(row(0, [0, 'Lv.124'], [200, 'Lv.98'], [400, 'Lv.124'])), got([...row(0, [0, '파주시'], [300, '레벨'], [360, '130']), ...row(90, [0, 'Lv.124'], [200, 'Lv.98'])])], [{}, { level: 130 }]);
+eq('class level is not the level', got([...row(0, [0, '클래스 레벨'], [200, 'Lv.229']), ...row(60, [0, '레벨'], [200, '124'])]), { level: 124 });
 
 // several readings
 const it = (v, plus = null, check = [], conf = 90) => ({ key: 'critRate', v, plus, check, conf, text: '' });

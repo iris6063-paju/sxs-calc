@@ -40,6 +40,11 @@ const hits = (h, seed = 3) => { const P = prepare({ mode: 'pve', roundCap: 4, te
   ok(statBases(116, 'Silver3').val === 31431 && rankBaseAt('Silver3', 116, 0) === 38685 && rankBaseAt('Silver3', 116, 6) === 2040, '숙련 III Lv116: Crit base 31,431, mastery 38,685, ProSkill 2,040');
   const fx = charmFixed(10554, 'CritRatePercentValue', 15, 'Silver3', 116);
   ok(Math.abs(fx - 5230) < 1, `마력격류 r15 at 숙련 III Lv116: + ${fx.toFixed(1)} (computed, not read in the game)`);
+  // the game's card (2026-12-29): 마력격류 LR ★3 on a Lv124 character reads 24% + 25.4K; the client cuts the digits off
+  const card = charmFixed(10554, 'CritRatePercentValue', 19, 'Gold3', 124);
+  ok(Math.floor(card / 100) / 10 === 25.4, `마력격류 LR ★3 at 챔피언 III Lv124: + ${card.toFixed(0)} → 25.4K (game card 25.4K)`);
+  const c49 = prepare({ mode: 'pve', roundCap: 2, teams: [[hero({ level: 124, rank: 'Gold3', critRate: 49, charms: [{ id: 10554, rank: 19 }] })], [foe]] }).units[0].critRate;
+  ok(Math.abs(c49 - (0.49 + 0.24 + card / rankBaseAt('Gold3', 124, 2))) < 1e-9, `종합 49% (Charms not in it) + the card = ${(c49 * 100).toFixed(1)}%`);
   const u = prepare({ mode: 'pve', roundCap: 2, teams: [[hero({ level: 116, rank: 'Silver3', critRate: 14.3, critRateV: 5690, charms: [{ id: 10554, rank: 15 }] })], [foe]] }).units[0];
   ok(Math.abs(u.critRate - 0.69) < 0.005, `숙련 III Lv116: 14.3% + 5,690 + 마력격류 20% = ${(u.critRate * 100).toFixed(1)}% (game 69%)`);
   // monsters: the game's per-level rows for their rank group (js/mobbase.js, boss stat rows), not the family table

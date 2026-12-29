@@ -111,9 +111,10 @@ export const SUBRANKS = RANK_BASE ? Object.keys(RANK_BASE) : [];
    Block Rate, Accuracy and healing, 3 Effect Hit / RES, 5 / 6 PlayerSkill / ProSkillDmgReduceScale, 7 physical mastery).
    The game reads them from its per-level table of the rank family (lvdata RBL, purrwikimania rankbases.json) at the
    shown level: 숙련 III at Lv116 takes the Expert table's row 116 (Crit 31,431, mastery 38,685, affinity 7,252, Effect
-   27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). Weak check:
+   27,939, ProSkill 2,040), not its Lv100 row (8,927 · 10,987 · 5,992 · 7,935 · 1,400 = RANK_BASE). The curves of the
+   same data give the game's own Charm card (마력격류 LR ★3, 챔피언 Lv124: 25,495, shown as 25.4K, 2026-12-29). Weak check:
    파주시, 숙련 III Lv116, 14.3% with 마력격류 r15 shows 69% in the game; 14.3 + 20 + (5,690 + 5,230) ÷ 31,431 = 69.0%, but
-   where the player read 5,690 is unknown (the stats window has no "+" numbers, 2026-12-29) and 5,230 is computed. Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
+   where the player read 5,690 is unknown (the stats window has no "+" numbers, no 마력격류 rank or level gives it). Below the family's first level the sub-rank's own row (RANK_BASE); past the table's end its last row. */
 const BKEY = ['mas', 'aff', 'crit', 'eres'];
 const RB_COL = ['BaseElementMaster', 'BaseElementAdd', 'BaseCritRatePercentValue', 'BaseEffectRate', null, 'PlayerSkillDmgReduceScale', 'ProSkillDmgReduceScale', 'BaseKongFuMaster'];
 export function rankBaseAt(sr, level, i) {

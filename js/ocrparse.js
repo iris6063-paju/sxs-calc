@@ -144,6 +144,7 @@ export function toLines(words) {
 }
 /** what a run of label words means; junk in front (icons read as letters) may be dropped at a price */
 function readLabel(ws0) {
+  if (ws0.some((w) => sim(w.t.replace(/[^가-힣]/g, ''), '클래스') >= 0.7)) return null; // 「클래스 레벨 Lv.229」 is not the character's level
   // the recogniser likes to see Latin letters in 대미지: "CHO|X|", "CHOIX]"
   const ws = ws0.map((w) => ({ ...w, t: w.t.replace(/[CLEG]HO[|Il1\]]{0,2}X[|Il1\]]/gi, '대미지') }));
   let b = null;
@@ -167,7 +168,9 @@ function readLabel(ws0) {
 /** @param words [{t,x0,y0,x1,y1,c}] @returns { items, rest } — rest: rows with a number whose name was not recognised */
 export function parse(words) {
   const lines = toLines(words), items = [], rest = [], loose = [];
-  const push = (lab, lws, nws) => {
+  const icons = (l) => l.w.filter((w) => /(^|[^A-Za-z])L[vVyY]([^A-Za-z]|$)/.test(w.t)).length > 1; // the skill icons of the profile screen, each with its own "Lv.124"
+  const push = (lab, lws, nws, line) => {
+    if (lab && lab.key === 'level' && line && icons(line)) return;
     const text = nws.map((w) => w.t).join(' '), lt = lws.map((w) => w.t).join(' '), conf = Math.min(...nws.map((w) => w.c ?? 100)), it = { label: lt, text, box: box([...lws, ...nws]), nbox: box(nws), conf, check: [] };
     if (!lab) { if (jamo(lt).length >= 3 && /[가-힣A-Za-z]{2}/.test(lt)) rest.push(it); return; }
     it.fam = lab.fam; it.el = lab.el; it.key = lab.key || (lab.el ? lab.fam + lab.el : null); it.box = box([...lab.ws, ...nws]);
@@ -177,7 +180,7 @@ export function parse(words) {
   };
   lines.forEach((l, li) => {
     let lab = [], num = [];
-    const flush = () => { if (num.length && lab.length) push(readLabel(lab), lab, num); else if (lab.length) loose.push({ li, ws: lab }); else if (num.length) loose.push({ li, num }); lab = []; num = []; };
+    const flush = () => { if (num.length && lab.length) push(readLabel(lab), lab, num, l); else if (lab.length) loose.push({ li, ws: lab }); else if (num.length) loose.push({ li, num }); lab = []; num = []; };
     for (const w of l.w) {
       const t = w.t, glued = t.match(/^(Lv\.?|레벨|[가-힣]{2,}|[A-Za-z]{2,})[.:]?(\d[\d.,]*[%KMB]?)$/i); // "Lv.280", "공격829"
       if (glued && !isNum(t)) { if (num.length) flush(); const cut = w.x0 + (w.x1 - w.x0) * (glued[1].length / t.length); lab.push({ ...w, t: glued[1], x1: cut }); num.push({ ...w, t: glued[2], x0: cut }); }
@@ -238,6 +241,12 @@ export function openTab(words, lum) {
 }
 /** without the tabs in sight: three or more stats standing in several rows with different values are a list by source */
 export const bySource = (items) => items.filter((i) => i.check.includes('같은 이름이 여러 줄')).length >= 3;
+
+/** a Charm's or skill's own card (「치명타율 24%+25.4K」, 출처, 육성): its numbers belong to the card, not to the character */
+export function isCard(words, items) {
+  const own = items.filter((i) => i.key !== 'level'), has = (n) => words.some((w) => sim(w.t.replace(/[^가-힣]/g, ''), n) >= 0.8);
+  return own.length <= 3 && (has('출처') || has('육성') || own.some((i) => i.plus != null));
+}
 
 /** a row half hidden by the edge of the scrolling list: the first or last number, lower than every number between them */
 export function markCut(items) {

@@ -1,6 +1,6 @@
 // 캡처로 능력치 입력: reads the game's stats screen from screenshots, inside this browser (nothing is uploaded).
 // tesseract.js (vendor/tesseract, about 8 MB) is fetched only when the first picture is added.
-import { prep, parse, vote, merge, settle, markCut, openTab, bySource, readValue, STATS, STAT } from './ocrparse.js';
+import { prep, parse, vote, merge, settle, markCut, openTab, bySource, isCard, readValue, STATS, STAT } from './ocrparse.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +25,7 @@ function plate(g, b) {
   return n.indexOf(Math.max(...n)) * 16 + 8;
 }
 
-/** one capture → { src (the scaled picture), items, rest, split (the 세부 tab: nothing is taken from it) } */
+/** one capture → { src (the scaled picture), items, rest, split (the 세부 tab) or card (a Charm's card): nothing is taken from those } */
 export async function readShot(blob, say = () => {}) {
   const bmp = await createImageBitmap(blob); say('글자 인식 엔진을 준비하는 중… (처음 한 번만 약 8MB를 내려받습니다)', 0.05);
   onLoad = (m) => { if (/load|init/.test(m.status || '')) say(`글자 인식 엔진을 준비하는 중… ${Math.round((m.progress || 0) * 100)}%`, 0.05 + 0.25 * (m.progress || 0)); };
@@ -40,6 +40,7 @@ export async function readShot(blob, say = () => {}) {
     await w.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', tessedit_char_whitelist: '' });
     const words = wordsOf((await w.recognize(clean, {}, { blocks: true })).data), r = parse(words), tab = openTab(words, (b) => plate(g, b));
     if (tab === '세부' || (!tab && bySource(r.items))) return { src, items: [], rest: [], split: true };
+    if (!tab && isCard(words, r.items)) return { src, items: [], rest: [], card: true };
     lists.push(r.items); spare.push(...r.rest);
   }
   const items = vote(lists);
@@ -99,7 +100,7 @@ function add(files) {
       if (id !== run) return; const n = shots.length + 1;
       try {
         const s = await readShot(f, (t, p) => { if (id === run) say(`${n}번째 캡처 · ${t}`, p); }); if (id !== run) return;
-        shots.push(s); collect(); if (!s.items.length && !s.split) host.toast('능력치를 찾지 못했습니다. 능력치 화면이 크게 보이게 캡처해 주세요');
+        shots.push(s); collect(); if (!s.items.length && !s.split && !s.card) host.toast('능력치를 찾지 못했습니다. 능력치 화면이 크게 보이게 캡처해 주세요');
       } catch (e) { console.error(e); if (id === run) host.toast('캡처를 읽지 못했습니다: ' + (e.message || e).toString().slice(0, 60)); }
       if (id !== run) return; busy--; if (!busy) say(''); render();
     });
@@ -118,7 +119,7 @@ function render() {
   const el = $('#ocrRows'); $('#ocrDrop').classList.toggle('small', shots.length > 0 || busy > 0); $('#ocrDrop b').textContent = shots.length || busy ? '+ 캡처 더 넣기' : '캡처 이미지를 여기에 놓거나 눌러서 고르세요';
   const known = rows.filter((r) => !r.free), free = rows.filter((r) => r.free);
   const html = (r) => {
-    const i = rows.indexOf(r), pair = r.key && STAT.get(r.key).kind === 'pair', pct = r.key && STAT.get(r.key).kind !== 'flat' && STAT.get(r.key).kind !== 'level', flag = r.check.join(' · ') || (r.short ? '반올림 표기' : '');
+    const i = rows.indexOf(r), pair = r.key && STAT.get(r.key).kind === 'pair', pct = r.key && STAT.get(r.key).kind !== 'flat' && STAT.get(r.key).kind !== 'level', flag = r.check.join(' · ') || (r.short ? 'K·M 줄임 표기' : '');
     return `<div class="ocr-row${r.check.length ? ' warn' : ''}">
       <input type="checkbox" data-r="${i}" data-k="on" ${r.on ? 'checked' : ''} aria-label="이 값 넣기">
       <select data-r="${i}" data-k="key" aria-label="능력치">${OPTS.replace(`value="${r.key || ''}"`, `value="${r.key || ''}" selected`)}</select>
@@ -126,10 +127,11 @@ function render() {
       <span class="ocr-val"><input type="number" step="any" data-r="${i}" data-k="v" value="${r.v ?? ''}" aria-label="값">${pct ? '<b>%</b>' : ''}${pair ? `<b>+</b><input type="number" step="any" data-r="${i}" data-k="plus" value="${r.plus ?? ''}" aria-label="+ 수치">` : ''}</span>
       <span class="ocr-flag">${esc(flag)}</span></div>`;
   };
-  const miss = shots.some((s) => !s.split) ? STATS.filter((s) => !rows.some((r) => r.key === s.key)) : [];
+  const miss = shots.some((s) => !s.split && !s.card) ? STATS.filter((s) => !rows.some((r) => r.key === s.key)) : [];
   const pairs = known.filter((r) => r.key && STAT.get(r.key).kind === 'pair'), sum = pairs.length && pairs.every((r) => r.plus == null);
-  const split = shots.map((s, i) => (s.split ? i + 1 : 0)).filter(Boolean);
-  el.innerHTML = (split.length ? `<div class="ocr-miss bad">${split.join(', ')}번째 캡처는 능력치가 출처별로 나뉜 화면(「세부」 탭 등)이라 넣지 않았습니다.${split.length === shots.length ? ' 「종합」 탭을 캡처해 주세요.' : ''}</div>` : '') + known.map(html).join('') + (sum ? '<div class="ocr-miss">「종합」 탭에는 + 수치가 없어, 넣으면 이 항목들의 + 칸은 비워집니다.</div>' : '') + (free.length ? `<details class="ocr-free"><summary>이름을 알아보지 못한 줄 ${free.length}개 · 쓰려면 능력치를 골라 주세요</summary>${free.map(html).join('')}</details>` : '')
+  const nth = (k) => shots.map((s, i) => (s[k] ? i + 1 : 0)).filter(Boolean), split = nth('split'), card = nth('card');
+  el.innerHTML = (split.length ? `<div class="ocr-miss bad">${split.join(', ')}번째 캡처는 능력치가 출처별로 나뉜 화면(「세부」 탭 등)이라 넣지 않았습니다.${split.length === shots.length ? ' 「종합」 탭을 캡처해 주세요.' : ''}</div>` : '')
+    + (card.length ? `<div class="ocr-miss bad">${card.join(', ')}번째 캡처는 비법·스킬 카드라 넣지 않았습니다. 비법과 스킬은 캐릭터 카드에서 고르면 효과가 자동으로 더해집니다.</div>` : '') + known.map(html).join('') + (sum ? '<div class="ocr-miss">「종합」 탭에는 + 수치가 없어, 넣으면 이 항목들의 + 칸은 비워집니다.</div>' : '') + (free.length ? `<details class="ocr-free"><summary>이름을 알아보지 못한 줄 ${free.length}개 · 쓰려면 능력치를 골라 주세요</summary>${free.map(html).join('')}</details>` : '')
     + (miss.length && !busy ? `<div class="ocr-miss">캡처에 없는 항목(지금 값 그대로 둡니다): ${miss.map((s) => s.ko).join(', ')}</div>` : '');
   for (const c of el.querySelectorAll('[data-crop]')) { // the piece of the capture the value came from
     const r = rows[+c.dataset.crop], s = shots[r.shot].src, b = r.box, pad = (b.y1 - b.y0) * 0.35, w = b.x1 - b.x0 + pad * 2, h = b.y1 - b.y0 + pad * 2, k = Math.min(2, 560 / w, 60 / h);
