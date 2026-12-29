@@ -812,7 +812,7 @@ async function run() {
   const setup = toSetup();
   if (!state.teams[0].length || !state.teams[1].length) return toast('양쪽 팀에 최소 1명씩 필요합니다');
   clearTimeout(rosterT); // a pending roster refresh must not wipe the replay that follows
-  running = true; $('#runBtn').disabled = true; stage.stop(); $('#banner').hidden = true;
+  running = true; findButtons(); stage.stop(); $('#banner').hidden = true;
   try { stage.setRoster(roster(setup)); } catch (e) { /* shown below */ }
   hud(); clearBattle();
   const n = state.runs, seed = (Math.random() * 2 ** 31) | 0, t0 = performance.now();
@@ -834,7 +834,7 @@ async function run() {
     startSamples(res, setup);
   } catch (e) {
     console.error(e); term.setStatus(null); term.line('✗ 오류: ' + e.message, '#ff6b5e'); toast('시뮬레이션 오류: ' + e.message);
-  } finally { running = false; $('#runBtn').disabled = !!finding; }
+  } finally { running = false; findButtons(); }
 }
 $('#runBtn').addEventListener('click', run);
 
@@ -1154,7 +1154,7 @@ function showNote() {
   const t = document.createElement('span'); t.textContent = foundNote.text; el.append(t);
   if (foundNote.back) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = '되돌리기'; b.onclick = () => { const back = foundNote.back; foundNote = null; for (const d of state.teams[0]) if (back.has(d.uid)) { const c = back.get(d.uid); if (c) d.cell = c; else delete d.cell; } touch(true); showNote(); showRoster(); }; el.append(b); }
 }
-function findButtons() { $('#mmFind').textContent = finding ? '멈추기' : '좋은 칸 찾기'; $('#mmFind').classList.toggle('on', !!finding); $('#mmReset').disabled = !!finding; $('#runBtn').disabled = running || !!finding; }
+function findButtons() { $('#mmFind').textContent = finding ? '멈추기' : '좋은 칸 찾기'; $('#mmFind').classList.toggle('on', !!finding); $('#mmFind').disabled = running; $('#mmReset').disabled = !!finding; $('#runBtn').disabled = running || !!finding; }
 function stopFind(msg) { if (!finding) return; const f = finding; finding = null; f.pool.close(); findButtons(); drawMini(); if (msg) toast(msg); }
 async function startFind() {
   if (finding) return stopFind('칸 찾기를 멈췄습니다. 자리는 그대로입니다');
