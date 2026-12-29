@@ -1,7 +1,7 @@
 // 환상계단: every floor's monsters (levels, rank, stats) and that each floor can be fought
 // node tools/test_fantasia.mjs
 import { MAPS } from '../js/gamedata.js';
-import { floorFoes, mobStats, mapOf, MOB, heroBase, prepare, monteCarlo, floorPower } from '../js/engine.js';
+import { ALL_MOBS, floorFoes, mobStats, mapOf, MOB, heroBase, prepare, monteCarlo, floorPower } from '../js/engine.js';
 let bad = 0;
 const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const n = MAPS.reduce((v, m) => v + m.floors.length, 0), mob = (u) => ({ kind: 'mob', uid: u.key + u.level, ...u });
@@ -25,6 +25,14 @@ ok(n === 585, `${n} floors`);
   ok(mapOf(o, a.sr).sr === 'Blackiron1' && mapOf(o, b.sr).sr === 'Bronze1', '올빼미: 견습 I on 달안개 숲, 정예 I on 수수께끼 심연');
   const P = prepare({ mode: 'pve', roundCap: 15, teams: [[{ kind: 'hero', uid: 'h', name: 'h', cls: 'Fashi', level: 40, atk: 1e4, def: 1e4, hp: 1e5, spd: 1e4, skills: [{ id: 10036, rank: 3 }], charms: [] }], [mob({ ...b, count: 1 })]] });
   ok(P.units.find((u) => u.key === '3218|0').rk === 'Bronze', 'and in the fight');
+}
+{ // the same skill (name + icon) covers the same area on every map: Landmine once hit only the chosen grid here, though the
+  // game says "in 1 grid of the target grid". Flash Cut (X shape) and Fireball (two versions in the game) do differ
+  const by = {}; for (const m of ALL_MOBS) for (const k of m.sk || []) if (k.tg && /^TQ?$/.test(k.tg.t)) (by[k.en + k.ic] ||= new Set()).add(JSON.stringify(k.tg));
+  const off = Object.keys(by).filter((k) => by[k].size > 1 && !/^(Flash Cut|Fireball)/.test(k)), mine = MOB.get('3277|0').sk.find((k) => k.en === 'Landmine');
+  ok(!off.length && mine.tg.ar === 1, `placed skills cover the same area everywhere${off.length ? ': ' + off.join(', ') : ''}`);
+  const b = heroBase(60), P = (x) => monteCarlo({ mode: 'pve', roundCap: 1, teams: [[{ kind: 'hero', uid: 'h', name: 'h', cls: 'Fashi', level: 60, atk: 1, def: b.def, hp: 1e9, spd: mobStats('3277|0', 60).spd * 0.99, skills: [], cell: [10, x] }], [{ kind: 'mob', uid: 'm', key: '3277|0', level: 60, count: 1, cell: [10, 13] }]] }, 5, 3).units[0].taken;
+  ok(P(4) > 0 && P(3) === 0, `번개 정령 reaches 9 cells in its first turn: 4 steps, 4 cells, 1 beside the mine (${P(4) > 0}, ${P(3) === 0})`);
 }
 { // every monster can be reached and beaten: a hero far too strong for the floor clears all of them
   let won = 0, err = 0;

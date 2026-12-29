@@ -31,7 +31,7 @@ function parseText(d) {
   else if ((m = /all (?:enemies|units) (?:within|in) (?:a |an )?(\d+)-(?:grid|row) (?:cone|trapezoid) area in front/.exec(d))) o.tg = { t: 'F', w: +m[1] % 2 ? +m[1] : +m[1] + 1, h: +m[1] };
   else if (/DMG (?:once|twice|\d+ times) to all enemies\./.test(d)) o.tg = { t: 'A', r: 99 };
   else if ((m = /to random enemies within (\d+) grids?/.exec(d))) o.tg = { t: 'A', r: +m[1] };
-  else if ((m = /[Ss]elects a (?:grid|target) within (\d+) grids?(?: of the caster)?/.exec(d))) { const r = +m[1]; let a; if ((a = /within a (\d+)-grid square area (?:of|around) th(?:e|at) target/.exec(d))) o.tg = { t: 'TQ', r, ar: +a[1] }; else if ((a = /within (\d+) grids? of (?:the target|each target)/.exec(d))) o.tg = { t: 'T', r, ar: +a[1] }; else o.tg = { t: 'T', r, ar: 1 }; }
+  else if ((m = /[Ss]elects a (?:grid|target) within (\d+) grids?(?: of the caster)?/.exec(d))) { const r = +m[1]; let a; if ((a = /(?:within|in) a (\d+)-grid square area (?:of|around) th(?:e|at) target/.exec(d))) o.tg = { t: 'TQ', r, ar: +a[1] }; else if ((a = /(?:within|in) (?:a )?(\d+) grids? of (?:th(?:e|at) target|each target)/.exec(d))) o.tg = { t: 'T', r, ar: +a[1] }; else o.tg = { t: 'T', r, ar: 1 }; }
   else if ((m = /1 enemy within (\d+) to (\d+) grids?/.exec(d))) o.tg = { t: 'S', min: +m[1], r: +m[2] };
   else if ((m = /1 enemy within (\d+) grids?/.exec(d))) o.tg = { t: 'S', r: +m[1] };
   else if ((m = /lowest HP within (\d+) grids?[\s\S]*?(\d+)-grid square/.exec(d))) o.tg = { t: 'TQ', r: +m[1], ar: +m[2] };

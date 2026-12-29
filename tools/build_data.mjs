@@ -115,8 +115,8 @@ function parseText(d) {
   if ((m = /[Ss]elects a (?:grid|target) within (\d+) grids? of the caster/.exec(d)) || (m = /at a selected grid within (\d+) grids? of the caster/.exec(d))) {
     const r = +m[1];
     let a;
-    if ((a = /within a (\d+)-grid square area (?:of|around) the target(?: grid)?/.exec(d))) o.tg = { t: 'TQ', r, ar: +a[1] };
-    else if ((a = /within (\d+) grids? of (?:the target(?: grid)?|each target grid)/.exec(d)) || (a = /all enemies within (\d+) grids/.exec(d))) o.tg = { t: 'T', r, ar: +a[1] };
+    if ((a = /(?:within|in) a (\d+)-grid square area (?:of|around) th(?:e|at) target(?: grid)?/.exec(d))) o.tg = { t: 'TQ', r, ar: +a[1] };
+    else if ((a = /(?:within|in) (?:a )?(\d+) grids? of (?:th(?:e|at) target(?: grid)?|each target grid)/.exec(d)) || (a = /all enemies within (\d+) grids/.exec(d))) o.tg = { t: 'T', r, ar: +a[1] };
     else o.tg = { t: 'T', r, ar: 0 };
   } else if ((m = /1 enemy within (\d+) to (\d+) grids? of the caster/.exec(d))) o.tg = { t: 'S', min: +m[1], r: +m[2] };
   else if ((m = /1 enemy within (\d+) grids? of the caster/.exec(d))) o.tg = { t: 'S', r: +m[1] };
