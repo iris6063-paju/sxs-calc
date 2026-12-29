@@ -1,7 +1,7 @@
 // 환상계단: every floor's monsters (levels, rank, stats) and that each floor can be fought
 // node tools/test_fantasia.mjs
 import { MAPS } from '../js/gamedata.js';
-import { floorFoes, mobStats, mapOf, MOB, heroBase, prepare, monteCarlo } from '../js/engine.js';
+import { floorFoes, mobStats, mapOf, MOB, heroBase, prepare, monteCarlo, floorPower } from '../js/engine.js';
 let bad = 0;
 const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const n = MAPS.reduce((v, m) => v + m.floors.length, 0), mob = (u) => ({ kind: 'mob', uid: u.key + u.level, ...u });
@@ -33,5 +33,11 @@ ok(n === 585, `${n} floors`);
     try { const r = monteCarlo({ mode: 'pve', roundCap: 15, teams: [[{ kind: 'hero', uid: 'h', name: 'h', cls: 'Fashi', level: lv, atk: h.atk * 3000, def: h.def * 3000, hp: h.hp * 3000, spd: h.spd * 3, skills: [10036, 10001].map((id) => ({ id, rank: 3 })), charms: [] }], foes] }, 2); if (r.wins[0] === 2) won++; else console.log('not cleared', m.id, i, r.wins, r.timeouts); if (r.n !== 2 || !Number.isFinite(r.units[0].dmg)) err++; } catch (e) { err++; console.log(m.id, i, e.message); }
   }
   ok(!err && won === n, `an overwhelming hero clears ${won} of ${n} floors, ${err} errors`);
+}
+// the recommended Power is shown beside each floor; it does not change the damage
+{
+  let n = 0, none = 0; const down = [];
+  for (const m of MAPS) for (let f = 1; f <= m.floors.length; f++) { const p = floorPower(m.id, f); n++; if (!(p > 0)) none++; if (f > 1 && p < floorPower(m.id, f - 1)) down.push(m.id + ' ' + f); }
+  ok(n === 585 && !none && down.join() === 'fa1 31,fa1 101', `${n} floors carry a recommended Power; it falls only where the game data does (${down.join(', ')})`);
 }
 console.log(bad ? `${bad} FAILED` : 'all 환상계단 tests passed'); process.exit(bad ? 1 : 0);

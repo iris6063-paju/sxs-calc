@@ -7,7 +7,6 @@ import { SR_CID, RBL, LPID, CRV, CHLM } from './lvdata.js';
 import { PET_MAT, PET_SUPF } from './petmat.js';
 import { MOB_BASE } from './mobbase.js';
 import { MOB_REAL, MOB_FXR, MOB_PVR } from './mobkits.js';
-import { POWER } from './power.js';
 export { MOB_PV };
 
 // official Korean client names / descriptions + extra tables
@@ -88,29 +87,6 @@ export function floorFoes(mapId, floor) {
 }
 /** the Power a Fantasia Ascent floor recommends (shown on the floor in the game), 0 when unknown */
 export const floorPower = (mapId, floor) => { const m = MAP.get(mapId); return (m && m.pw && m.pw[clamp(floor, 1, m.floors.length) - 1] * 1000) || 0; };
-/** A character's Power estimated from its stats screen (h: a setup's hero, advanced stats spread on it) and the ranks
- *  of its equipped skills — within 6% (1.6% on average) of 47 real sheets around Lv180 (tools/build_power.mjs), and
- *  10% over for one Gold-rank character checked. The number typed in from the game replaces it. */
-export function powerEst(h) {
-  const lv = clamp(Math.round(+h.level || 1), 1, POWER.B.length - 1), sr = POWER.promo[h.rank] ? h.rank : /^(Godtouched|Demigod)/.test(h.rank || '') ? 'Godtouched1_3' : subOfLevel(lv);
-  const t = POWER.promo[sr] || POWER.promo.Gold3, B = POWER.B[lv] + t[0], c = POWER.cur[t[1]], f = c[Math.min(lv, c.length - 1)];
-  const g = (k) => { const v = h[k]; return v != null && v !== '' && isFinite(+v) ? +v : HERO_DEFAULTS[k] || 0; }, sum = (...ks) => ks.reduce((s, k) => s + g(k), 0);
-  const EK = ['wind', 'water', 'fire', 'light', 'dark'];
-  const flat = 2.5 * sum('atk', 'def', 'mastery', 'phyMastery', 'res', 'phyRes', 'effHitV', 'effResV') + 0.5 * g('hp') + 3.125 * g('spd') + f * EK.reduce((s, e) => s + g('aff_' + e) + g('aeg_' + e), 0)
-    + 4.1667 * sum('critRateV', 'critResV', 'blockRateV', 'accV');
-  const pct = 0.625 * sum('critRate', 'critRes', 'blockRate', 'acc', 'pvpAdd', 'pvpRes', 'pveAdd', 'pveRes') + 0.416 * (Math.max(0, g('critDmg') - 50) + Math.max(0, g('blockEff') - 100)) + 1.25 * sum('dmgBoost', 'dmgRes') + 0.3125 * g('healBoost');
-  const rk = [...(h.skills || []), ...(h.charms || [])].filter((x) => x && x.rank && !x.custom).map((x) => +x.rank), r = rk.length ? rk.reduce((a, b) => a + b, 0) / rk.length : 0;
-  return Math.round(flat + (B * pct) / 100 + POWER.K * r * B);
-}
-/** The Power rule of a PvE stage: x = (Power − recommended) / recommended → [DMG dealt, DMG taken] multipliers of the
- *  character. Bands from the game's settings; the client's hits followed them within 0.1% (purrwikimania.com, 7 saved
- *  Bond Odyssey fights). Stages at Lv10 or lower have none. */
-export function powerGap(power, rec, stageLv = 100) {
-  if (!(power > 0 && rec > 0)) return [1, 1];
-  const row = POWER.supp.find(([lo, hi]) => stageLv >= lo && stageLv <= hi) || POWER.supp[POWER.supp.length - 1];
-  const at = (x) => { let b = null; for (const e of row[2]) if (x > e[0] && (!b || e[0] > b[0])) b = e; const v = b ? Math.min(1, b[1] * x + b[2]) : 0; return v > 0 ? 1 + v : 1 / (1 - v); };
-  const x = (power - rec) / rec; return [at(x), at(-x)];
-}
 export function mobStats(key, level, sr) {
   const mob = MOB.get(key);
   const cls = mob.map ? mapOf(mob, sr).cls[mob.pg] : (RPG[mob.pg] || {})[sr || mob.sr] ?? (RPG[mob.pg] || {})[mob.sr];
@@ -250,7 +226,6 @@ function buildHero(d, opts) {
   // Damage(): the defender's rank divides the skill DMG it takes (no rank set: the lowest sub-rank of the level)
   u.sub = sr || subOfLevel(u.level); setSdr(u, sdrOf(u.sub, u.level));
   // the ranks of the equipped Techniques and Charms (Beauty of Balance II compares their average with the server's)
-  u.power = +d.power > 0 ? +d.power : powerEst(d); // for a stage's recommended Power
   u.skRanks = [...(d.skills || []), ...(d.charms || [])].filter((x) => x && !x.custom && x.id).map((x) => clamp(x.rank || 1, 1, 34));
   const vb = sr ? rankBaseAt(sr, u.level, 2) : LV.crit[l0] || 1, eb = sr ? rankBaseAt(sr, u.level, 3) : LV.eres[l0] || 1, num = (v) => (v != null && v !== '' ? +v || 0 : null);
   u.critRate += (num(d.critRateV) || 0) / vb; u.critRes += (num(d.critResV) || 0) / vb; u.blockRate += (num(d.blockRateV) || 0) / vb; u.acc += (num(d.accV) || 0) / vb;
@@ -678,14 +653,6 @@ export function prepare(setup) {
   for (const u of lead) u.spdS = u.rk ? speedScale(u.rk) : known.length ? Math.max(...known) : speedScale(rankGroup(subOfLevel(u.level)));
   for (const u of units) if (u.owner != null) u.spdS = u.kind === 'mob' && u.rk ? speedScale(u.rk) : units[u.owner].spdS;
   const pvp = setup.mode === 'pvp';
-  // the stage's recommended Power: each character by its own Power, its Fantomon and summons by their owner's
-  const rec = !pvp && +setup.recPower > 0 ? +setup.recPower : 0;
-  if (rec) {
-    const slv = Math.max(1, ...units.filter((u) => u.kind === 'mob').map((u) => Math.floor(u.level)));
-    for (const u of units) if (u.power > 0) u.pg = powerGap(u.power, rec, slv);
-    for (const u of units) if (u.petI != null && u.pg) units[u.petI].pg = u.pg;
-    for (const u of units) if (u.owner != null && units[u.owner].pg && u.kind !== 'mob') u.pg = units[u.owner].pg;
-  }
   // prank: the party's rank group for the PvE rank gap (null = same rank as each monster, no gap)
   // days: server age, for Beauty of Balance II's expected skill rank (purrwikimania.com's default 150)
   const days = setup.serverDays != null && setup.serverDays !== '' && isFinite(+setup.serverDays) ? Math.max(0, Math.round(+setup.serverDays)) : 150;
@@ -908,9 +875,7 @@ export function simulate(P, seed, log) {
     let f = g ? 1 + (ag > 20 ? 0.1 : 0.04 * Math.min(4, ag)) : 1;
     f = g > 0 ? f : g < 0 ? 1 / f : 1;
     // a character's own rank (stats screen) or the party rank picked in the settings; a monster's from its sub-rank
-    if (!P.pvp) { const ra = a.kind === 'mob' ? a.rk : a.rk || P.prank, rb = t.kind === 'mob' ? t.rk : t.rk || P.prank; if (ra && rb) f *= rankGap(ra, rb, a.demon || t.demon);
-      // the stage's Power rule, off for a character whose rank is above the monster's
-      const h = a.kind === 'mob' ? t : a; if (h.pg && (a.kind === 'mob') !== (t.kind === 'mob') && !(ra && rb && RANK_ORDER.indexOf(h === a ? ra : rb) > RANK_ORDER.indexOf(h === a ? rb : ra))) f *= h === a ? h.pg[0] : h.pg[1]; }
+    if (!P.pvp) { const ra = a.kind === 'mob' ? a.rk : a.rk || P.prank, rb = t.kind === 'mob' ? t.rk : t.rk || P.prank; if (ra && rb) f *= rankGap(ra, rb, a.demon || t.demon); }
     return f;
   }
 
