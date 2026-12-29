@@ -65,7 +65,7 @@ eq('대미지 seen as Latin letters', got(row(0, [0, 'PvP CHO|X| 저항'], [600,
 
 { const w = [...row(0, [0, '마력격류']), ...row(50, [500, 'Lv.124']), ...row(100, [0, '치명타율'], [600, '24%+25.4K']), ...row(200, [0, '출처'])], full = [...row(0, [0, '치명타율'], [600, '49%']), ...row(50, [0, '치명타 대미지'], [600, '97.3%']), ...row(100, [0, '명중'], [600, '43%']), ...row(150, [0, '공격'], [600, '421K'])];
   eq("a Charm's card is not the character", [isCard(w, parse(w).items), isCard(full, parse(full).items)], [true, false]); }
-eq('levels of the skill icons are not the level', [got(row(0, [0, 'Lv.124'], [200, 'Lv.98'], [400, 'Lv.124'])), got([...row(0, [0, '파주시'], [300, '레벨'], [360, '130']), ...row(90, [0, 'Lv.124'], [200, 'Lv.98'])])], [{}, { level: 130 }]);
+eq('levels of the skill icons are not the level', [got(row(0, [0, 'Lv.124'], [200, 'Lv.98'], [400, 'Lv.124'])), got([...row(0, [0, '모험가'], [300, '레벨'], [360, '130']), ...row(90, [0, 'Lv.124'], [200, 'Lv.98'])])], [{}, { level: 130 }]);
 eq('class level is not the level', got([...row(0, [0, '클래스 레벨'], [200, 'Lv.229']), ...row(60, [0, '레벨'], [200, '124'])]), { level: 124 });
 
 // several readings
