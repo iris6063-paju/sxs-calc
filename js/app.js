@@ -1,6 +1,7 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
 import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, floorPower, bossTaken } from './engine.js';
+import { findCells, score } from './findcell.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
@@ -152,6 +153,7 @@ function load() {
 let state = load() || demo();
 const openSet = new Set();
 let saveT = 0, rosterT = 0, lastRes = null, lastSetup = null, running = false;
+let finding = null, foundNote = null; // the starting-cell search under way, and what the last one did
 
 function toSetup() {
   return {
@@ -164,6 +166,7 @@ const countUnits = (t) => t.reduce((s, u) => s + (u.kind === 'mob' ? u.count : 1
 function touch(noRoster) {
   clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }, 300);
   if (lastRes) { $('#results').classList.add('stale'); $('#winTag').hidden = true; }
+  if (finding) stopFind('구성이 바뀌어 칸 찾기를 멈췄습니다'); else if (foundNote) { foundNote = null; showNote(); }
   if (!noRoster) { clearTimeout(rosterT); rosterT = setTimeout(showRoster, 220); }
 }
 
@@ -805,7 +808,7 @@ function runMC(setup, n, seed, onProg) {
 const pctColor = (p) => (p >= 0.6 ? '#7bc96f' : p <= 0.4 ? '#ff6b5e' : '#ffd24a');
 const verdict = (p) => (p >= 0.9 ? '압도적 우세' : p >= 0.65 ? '우세' : p >= 0.45 ? '백중세' : p >= 0.2 ? '열세' : '매우 불리');
 async function run() {
-  if (running) return;
+  if (running || finding) return;
   const setup = toSetup();
   if (!state.teams[0].length || !state.teams[1].length) return toast('양쪽 팀에 최소 1명씩 필요합니다');
   clearTimeout(rosterT); // a pending roster refresh must not wipe the replay that follows
@@ -831,7 +834,7 @@ async function run() {
     startSamples(res, setup);
   } catch (e) {
     console.error(e); term.setStatus(null); term.line('✗ 오류: ' + e.message, '#ff6b5e'); toast('시뮬레이션 오류: ' + e.message);
-  } finally { running = false; $('#runBtn').disabled = false; }
+  } finally { running = false; $('#runBtn').disabled = !!finding; }
 }
 $('#runBtn').addEventListener('click', run);
 
@@ -1080,11 +1083,12 @@ function drawMini() {
   const g = mmGeo(), dpr = Math.min(2, window.devicePixelRatio || 1), cv = g.cv;
   if (cv.width !== g.w * dpr) { cv.width = g.w * dpr; cv.height = g.h * dpr; cv.style.width = g.w + 'px'; cv.style.height = g.h + 'px'; }
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.w, g.h);
-  const editing = !cur;
+  const editing = !cur, heat = finding && finding.heat; // the search's cells so far: the greener, the better
   for (let gy = MM.y0; gy <= MM.y1; gy++) for (let gx = MM.x0; gx <= MM.x1; gx++) {
     const [px, py] = toPx(gx, gy), boxA = gy >= CELL_BOX.y[0][0] && gy <= CELL_BOX.y[0][1], boxB = gy >= CELL_BOX.y[1][0] && gy <= CELL_BOX.y[1][1];
     c.fillStyle = (gx + gy) & 1 ? '#2b2925' : '#26241f'; if (editing && boxA) c.fillStyle = (gx + gy) & 1 ? '#25324a' : '#212d43'; if (editing && boxB) c.fillStyle = (gx + gy) & 1 ? '#45282a' : '#3e2426';
     c.fillRect(px - MM.c / 2 + 0.5, py - MM.c / 2 + 0.5, MM.c - 1, MM.c - 1);
+    const q = heat && heat.get(gx + ',' + gy); if (q != null) { c.fillStyle = `rgba(123, 201, 111, ${(0.06 + 0.74 * q).toFixed(3)})`; c.fillRect(px - MM.c / 2 + 0.5, py - MM.c / 2 + 0.5, MM.c - 1, MM.c - 1); }
   }
   const L = stage.live();
   L.forEach((u, i) => {
@@ -1099,7 +1103,7 @@ function drawMini() {
     if (editing && fixedCellOf(u.m)) { c.strokeStyle = '#ffd24a'; c.lineWidth = 1.5; c.strokeRect(px - MM.c / 2 + 1.5, py - MM.c / 2 + 1.5, MM.c - 3, MM.c - 3); }
     c.globalAlpha = 1;
   });
-  $('#mmCap').textContent = editing ? '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기' : '실시간 위치 · 원 둘레 = 남은 생명';
+  $('#mmCap').textContent = finding ? finding.text : editing ? '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기' : '실시간 위치 · 원 둘레 = 남은 생명';
 }
 const defOf = (m) => { for (const t of state.teams) for (const d of t) if (d.uid === m.ref) return d; return null; };
 const fixedCellOf = (m) => { const d = defOf(m); return d && d.cell && (m.kind !== 'mob' || !m.nth) ? d.cell : null; };
@@ -1108,7 +1112,7 @@ function mmPick(e) {
   return { px, py, gy: Math.round(px / MM.c - 0.5) + MM.y0, gx: Math.round(py / MM.c - 0.5) + MM.x0 };
 }
 $('#miniMap').addEventListener('pointerdown', (e) => {
-  if (running) return;
+  if (running || finding) return;
   const p = mmPick(e), L = stage.live();
   let best = -1, bd = 12;
   L.forEach((u, i) => { if (u.hidden || u.m.pet || (u.m.kind === 'mob' && u.m.nth)) return; const [x, y] = toPx(u.x, u.y), d = Math.hypot(x - p.px, y - p.py); if (d < bd) { bd = d; best = i; } });
@@ -1124,6 +1128,64 @@ $('#miniMap').addEventListener('pointerup', (e) => {
   else { toast(t ? '상대는 빨간 칸 안에만 놓을 수 있습니다' : '아군은 파란 칸 안에만 놓을 수 있습니다'); drawMini(); }
 });
 $('#mmReset').addEventListener('click', () => { for (const t of state.teams) for (const d of t) delete d.cell; touch(true); showRoster(); });
+
+/* starting-cell search (js/findcell.js) on a few workers of its own */
+function findPool() {
+  const size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)), wait = new Map(), queue = []; let ws = [], seq = 0, dead = false;
+  try { ws = Array.from({ length: size }, () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })); } catch (e) { ws.forEach((w) => w.terminate()); throw new Error('이 브라우저에서는 칸 찾기를 쓸 수 없습니다'); }
+  const next = (w) => { const j = queue.shift(); w.idle = !j; if (j) { w.job = j.id; w.postMessage({ id: j.id, setup: j.setup, n: j.n, seed: j.seed, brief: 1 }); } };
+  const fail = (err) => { for (const p of wait.values()) p.reject(err); wait.clear(); queue.length = 0; };
+  for (const w of ws) {
+    w.idle = true;
+    w.onmessage = (e) => { const p = wait.get(e.data.id); wait.delete(e.data.id); if (p) { if (e.data.error) p.reject(new Error(e.data.error)); else p.resolve(e.data.res); } next(w); };
+    w.onerror = (e) => fail(new Error(e.message || '계산 작업을 시작하지 못했습니다'));
+  }
+  return {
+    size,
+    run: (setup, n, seed) => new Promise((resolve, reject) => { if (dead) return resolve(null); const id = ++seq; wait.set(id, { resolve, reject }); queue.push({ id, setup, n, seed }); const w = ws.find((x) => x.idle); if (w) next(w); }),
+    close: () => { dead = true; ws.forEach((w) => w.terminate()); for (const p of wait.values()) p.resolve(null); wait.clear(); queue.length = 0; },
+  };
+}
+// a search samples 600 fights: whole percents, so the full run that follows does not seem to contradict it
+const pctAbout = (p) => (p > 0 && p < 0.01 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
+function showNote() {
+  const el = $('#mmNote'); el.hidden = !foundNote; el.textContent = '';
+  if (!foundNote) return;
+  const t = document.createElement('span'); t.textContent = foundNote.text; el.append(t);
+  if (foundNote.back) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = '되돌리기'; b.onclick = () => { const back = foundNote.back; foundNote = null; for (const d of state.teams[0]) if (back.has(d.uid)) { const c = back.get(d.uid); if (c) d.cell = c; else delete d.cell; } touch(true); showNote(); showRoster(); }; el.append(b); }
+}
+function findButtons() { $('#mmFind').textContent = finding ? '멈추기' : '좋은 칸 찾기'; $('#mmFind').classList.toggle('on', !!finding); $('#mmReset').disabled = !!finding; $('#runBtn').disabled = running || !!finding; }
+function stopFind(msg) { if (!finding) return; const f = finding; finding = null; f.pool.close(); findButtons(); drawMini(); if (msg) toast(msg); }
+async function startFind() {
+  if (finding) return stopFind('칸 찾기를 멈췄습니다. 자리는 그대로입니다');
+  if (running) return;
+  const heroes = state.teams[0].filter((u) => u.kind === 'hero');
+  if (!heroes.length || !state.teams[1].length) return toast('아군 캐릭터와 상대가 필요합니다');
+  clearTimeout(rosterT);
+  let pool; try { pool = findPool(); } catch (e) { return toast(e.message); }
+  const setup = toSetup(), me = { pool, heat: null, text: '좋은 시작 칸을 찾는 중… 0%' };
+  foundNote = null; showNote(); finding = me; findButtons(); showRoster();
+  try {
+    const r = await findCells({
+      setup, evalFn: pool.run, lanes: pool.size, seed: (Math.random() * 2 ** 31) | 0, stop: () => finding !== me,
+      onStep: ({ done, total, uid: id, cells }) => {
+        const who = heroes.length > 1 && id ? ` · ${(heroes.find((h) => h.uid === id) || {}).name || ''}` : '';
+        if (cells) { const v = [...cells].map(([k, m]) => [k, score(m, 0.3)]), hi = Math.max(...v.map((x) => x[1])), lo = Math.min(...v.map((x) => x[1])); me.heat = new Map(v.map(([k, x]) => [k, hi > lo ? ((x - lo) / (hi - lo)) ** 2 : 0])); }
+        me.text = `좋은 시작 칸을 찾는 중… ${Math.round((100 * done) / total)}%${who}`; if (finding === me) drawMini();
+      },
+    });
+    if (!r || finding !== me) return;
+    finding = null; pool.close(); findButtons();
+    const a = r.before, b = r.after;
+    if (!r.kind) { drawMini(); foundNote = { text: r.full ? '지금 자리에서 이미 모두 이깁니다. 옮기지 않았습니다.' : `지금 자리(승률 약 ${pctAbout(a.win)})보다 뚜렷하게 나은 칸이 없습니다. 옮기지 않았습니다.` }; showNote(); return; }
+    const back = new Map(state.teams[0].filter((d) => r.to.has(d.uid)).map((d) => [d.uid, d.cell]));
+    for (const d of state.teams[0]) if (r.to.has(d.uid)) d.cell = r.to.get(d.uid);
+    touch(true); showRoster();
+    foundNote = { back, text: r.kind === 'win' ? `시작 칸을 옮겼습니다: 승률 약 ${pctAbout(a.win)} → 약 ${pctAbout(b.win)}` : a.boss > 0 ? `시작 칸을 옮겼습니다: 보스 대미지 약 ${fmtP(a.boss)} → 약 ${fmtP(b.boss)}` : `어느 칸에서도 거의 이기지 못합니다(최고 ${pctAbout(b.win)}). 상대 생명을 가장 많이 깎는 칸으로 옮겼습니다: 남은 생명 ${Math.round(a.hpB * 100)}% → ${Math.round(b.hpB * 100)}%` };
+    showNote(); run();
+  } catch (e) { console.error(e); if (finding === me) stopFind(); toast('칸 찾기 오류: ' + e.message); } finally { pool.close(); }
+}
+$('#mmFind').addEventListener('click', startFind);
 
 /* transport */
 function syncPause() { const p = stage.isPaused(); $('#pauseBtn').textContent = p ? '▶ 재생' : '❚❚ 일시정지'; }

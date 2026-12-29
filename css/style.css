@@ -99,8 +99,14 @@ select.chip { padding: 4px 8px; color: var(--text); }
 .bt-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 2px 0 8px; }
 .bt-h .hint { color: var(--muted); font-size: 11px; }
 .bt-h .chip { background: var(--panel2); border-color: var(--line); }
+.bt-h .chip.on { background: var(--accent); border-color: var(--accent); }
 #miniMap { display: block; margin: 0 auto; border-radius: 8px; touch-action: none; cursor: grab; max-width: 100%; }
 .mm-cap { color: var(--muted); font-size: 11px; text-align: center; margin: 6px 0 12px; }
+.mm-btns { display: flex; gap: 6px; }
+.mm-btns .chip { white-space: nowrap; } .mm-btns .chip:disabled { opacity: .45; }
+.mm-note { display: flex; align-items: center; gap: 8px; justify-content: space-between; background: var(--panel2); border-left: 3px solid var(--green); border-radius: 8px; padding: 7px 10px; font-size: 12px; margin: -4px 0 12px; }
+.mm-note[hidden] { display: none; }
+.mm-note .chip { flex: none; background: transparent; border-color: var(--line); }
 .live { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; scrollbar-width: thin; }
 .lv { background: var(--panel2); border-radius: 9px; padding: 6px 8px; border-left: 3px solid var(--blue); }
 .lv.t1 { border-left-color: var(--red); }
