@@ -525,7 +525,7 @@ function mobHtml(u) {
       <label class="f" style="margin-top:8px"><span>몹 선택</span><select data-f="key" data-val="${u.key}">${MOB_OPTS}</select></label>
       <div class="grid2">${fld('레벨', 'level', u.level, `min="1" max="2000" step="0.1" ${fixed ? 'readonly title="층·단계에 고정된 능력치입니다. 다른 층은 전투 불러오기에서 고르세요."' : ''}`)}${fld('수량', 'count', u.count, 'min="1" max="20"')}</div>
       ${fixed ? '<div class="note" style="margin:6px 0 0">층·단계 기준 고정 능력치 (게임 자료로 계산)</div>' : ''}
-      ${u.uws ? '<div class="note" style="margin:4px 0 0">길드 토벌 보스 효과 United We Stand: 보스가 3번 행동할 때까지 받는 대미지 99% 감소</div>' : ''}
+      ${u.uws ? '<div class="note" style="margin:4px 0 0">길드 토벌 효과 United We Stand: 내 캐릭터가 각자 처음 3턴 동안 받는 대미지 99% 감소</div>' : ''}
       ${(() => { // PvE rank gap for this monster against the party rank picked in the settings
         const me = state.teams[0].find((h) => h.kind === 'hero' && h.rank);
         if (!me || state.mode === 'pvp') return '';
@@ -961,7 +961,7 @@ function fieldChips(setup) {
     if (g) c.push([`균형의 미 II · 스킬 대미지·치유·실드 ×${g.scale.toFixed(3)}`, `PvP 전장 효과 (Beauty of Balance II): 생존 비율 ×${g.survival.toFixed(3)} (출력/생존 ${g.ratio.toFixed(3)}, 0.1 초과분 감소) · 스킬 랭크 ×${g.rankScale.toFixed(3)} (전투 ${g.fightRank} / 서버 ${g.serverRank}) · 랭크 균형 ×${g.balance.toFixed(3)}`]);
     c.push(['12라운드부터 라운드마다 대미지 +10%p · 치유·실드 −20%', 'PvP 전장 효과 (Swift Resolution I · II)']);
   }
-  if (setup.teams.some((t) => t.some((u) => u.uws))) c.push(['United We Stand · 보스가 첫 3턴 받는 대미지 −99%', '길드 토벌 층 효과']);
+  if (setup.teams.some((t) => t.some((u) => u.uws))) c.push(['United We Stand · 아군이 첫 3턴 받는 대미지 −99%', '길드 토벌 층 효과']);
   c.push([`라운드 제한 ${setup.roundCap}R`, '한 라운드 = 생존한 전원이 한 번씩 행동']);
   if (setup.teams.some((t) => t.some((u) => u.kind === 'mob'))) { if (setup.mobCoef !== 1) c.push([`몹 스킬 계수 ${Math.round(setup.mobCoef * 100)}%`, '']); if (setup.pvEst === false) c.push(['몹 비전·스킬 추정값 꺼짐', '']); const rk = [...new Set(setup.teams[0].filter((u) => u.kind === 'hero' && u.rank).map((u) => SUBRANK_KO(u.rank)))]; if (rk.length && setup.mode !== 'pvp') c.push([`랭크 ${rk.join(' · ')} · 랭크 차이 보정`, '']); }
   return c.map(([t, title]) => `<span class="fchip" title="${esc(title)}">${t}</span>`).join('');

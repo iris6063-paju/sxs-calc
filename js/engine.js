@@ -2368,10 +2368,12 @@ export function simulate(P, seed, log) {
   }
 
   /* ── pre-battle: charms, Fantomon passives, then "casts before battle" skills ── */
+  const united = U.some((u) => u.uws);
   for (const u of U) {
     if (u.pet || !u.alive) continue;
-    // guild conquest: "United We Stand" — the boss takes 99% less DMG for its first 3 turns
-    if (u.uws) addStatus(u, { k: 'dmgRed', v: 0.99, exp: 3, buff: true });
+    // guild conquest: "United We Stand" — every challenger takes 99% less DMG for their own first 3 turns (the player's
+    // report, 2026-12-29; the game text only says "the caster's DMG taken"). The boss has no reduction of its own
+    if (united && u.kind === 'hero') addStatus(u, { k: 'dmgRed', v: 0.99, exp: 3, buff: true });
     if (u.mp) {
       const mp = u.mp;
       if (mp.drStk) { u.drN = mp.drStk[0].n; u.drV = mp.drStk[0].v; }
