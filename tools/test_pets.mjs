@@ -92,6 +92,25 @@ for (const [en, kind] of [['Armopi', 'shield'], ['Luminarch Steed', 'buff']]) {
   const turns = ev.filter((e) => e.e === 'turn' && e.u === p.id).length, casts = ev.filter((e) => e.e === 'cast' && e.u === p.id && /광휘의 고리|신성한 응징/.test(e.n)).length;
   ok(ev.some((e) => e.e === 'spawn' && e.u === p.id) && turns >= 4 && casts >= 4, `핌핌 materializes, takes turns and casts its skills (${turns} turns, ${casts} casts in 4 fights)`);
 }
+// 6b2) Fantasmia (game data pets.energy): +50 when the owner's turn ends, +6 per 1% Max HP lost, out the moment it is full
+{
+  const owner = { ...hero(null), cls: 'Dunjiashi', level: 114, rank: 'Silver3', atk: 1, def: 289000, hp: 943000, spd: 184000, skills: [] };
+  const pim = { id: pid('Aegiswing'), rank: 6, adult: true, atk: 19800, def: 19100, hp: 84300, spd: 15200 };
+  const go = (atk, hp = owner.hp) => { const P = prepare({ mode: 'pve', roundCap: 10, teams: [[{ ...owner, hp, pet: pim }], [{ kind: 'mob', key: '3704|3', level: 130, sr: 'Silver3', count: 1, fix: [72e9, atk, 142569, 58281, 11.43, 50, 5.71, 11.43, 100, 5.71, 5.02, 4.61, 2863, 2863, 0, 0, 0, 0, 1790, 1790, 1400, 2200] }]] }); const ev = simulate(P, 41, true).events, p = P.units.find((u) => u.kind === 'pet').id, i = ev.findIndex((e) => e.e === 'spawn' && e.u === p); return { i, ev, P, turns: ev.slice(0, i).filter((e) => e.e === 'turn' && e.u === 0).length }; };
+  // scratches only (under 1% in all): 825 + 4 × 50, so it comes out as the owner's 4th turn ends
+  const slow = go(10, 1e9);
+  ok(slow.i > 0 && slow.turns === 4, `핌핌 without damage taken comes out after the owner's 4th turn (turn ${slow.turns})`);
+  // heavy hits: it comes out on the hit that fills the gauge, with 825 + 50 × turns + 6 × lost% ≥ 1,000 and not before
+  const fast = go(109546), hits = fast.ev.slice(0, fast.i).filter((e) => e.e === 'hit' && e.t === 0);
+  const max = fast.P.units[0].hpMax; let lost = 0, hp = max, before = 0; for (const e of hits) { before = lost; lost += Math.max(0, hp - e.hp); hp = e.hp; }
+  const full = (l, t) => 825 + 50 * t + 6 * Math.floor((l / max) * 100 + 1e-7);
+  ok(fast.i > 0 && fast.turns < 4 && full(lost, fast.turns) >= 1000 && full(before, fast.turns - 1) < 1000, `핌핌 comes out sooner under heavy hits (after ${fast.turns} turns, ${((100 * lost) / max).toFixed(0)}% HP lost)`);
+}
+// 6b3) Divine Retribution: Crit Rate and Accuracy −8% (status 24414)
+{
+  const ret = PETS.find((p) => p.en === 'Aegiswing').skills.find((s) => s.en === 'Divine Retribution');
+  ok(!ret.no && ret.eff && ret.eff[0].k === 'retrib' && ret.eff[0].v === 0.08 && ret.eff[0].p === 0.5, '신성한 응징 carries 응징 (치명타율·명중 −8%, 50%)');
+}
 // 6c) build 172: the seven class buffs (pc, SkillAiCfg target FriendPlayerAndNpc) land only on allied characters.
 //     Formation Breaker's ATK up reached the materialized 핌핌 24 times in these 6 fights before; now never.
 {

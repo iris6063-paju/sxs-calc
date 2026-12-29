@@ -36,7 +36,7 @@ const SUBRANK_KO = (k) => {
   m = /^([A-Za-z]+)(\d)$/.exec(k); return m ? `${g[m[1]] || m[1]} ${R[+m[2] - 1]}` : k;
 };
 const SUBRANK_OPTS = `<option value="">미지정 (몹과 같은 랭크로 계산)</option>` + SUBRANKS.map((k) => `<option value="${k}">${SUBRANK_KO(k)}</option>`).join('');
-const EFF_KO = { abreak: '방어력 감소', weak: '약화', slow: '감속', stun: '스턴', freeze: '빙결', immob: '속박', taunt: '도발', frenzy: '광란', blind: '실명', cold: '냉기', wet: '습윤', dot: '침식', riven: '막기율 감소', sigil: '낙인', vuln: '취약', randDebuff: '랜덤 디버프', kb: '넉백' };
+const EFF_KO = { abreak: '방어력 감소', weak: '약화', slow: '감속', stun: '스턴', freeze: '빙결', immob: '속박', taunt: '도발', frenzy: '광란', blind: '실명', cold: '냉기', wet: '습윤', dot: '침식', riven: '막기율 감소', sigil: '낙인', vuln: '취약', retrib: '응징(치명타율·명중 −8%)', randDebuff: '랜덤 디버프', kb: '넉백' };
 const effName = (e) => (e.k === 'kb' ? `넉백 ${e.n || 1}칸${e.side ? '(옆으로)' : ''}` : (e.k === 'dot' && e.el && e.el !== 'dark' ? (e.el === 'fire' ? '작열' : '지속 대미지') : EFF_KO[e.k] || e.k) + (e.v && ['abreak', 'weak', 'slow'].includes(e.k) ? ` ${e.v >= 0.3 ? 2 : 1}` : ''));
 const MODE_KO = { fantasia: '환상계단', dungeon: '일일 던전', conquest: '길드 토벌 (길드 보스 460층)', crucible: '신수 시련', raid: '혼돈 침공 (혼돈의 폭군 레이드)' };
 
@@ -432,7 +432,7 @@ function petBlock(u) {
       <div class="petsk"><div class="pnm"><b>지원 · ${esc(sp.ko || sp.en)}</b> <small class="en">${esc(sp.en)}</small></div>
         <div class="sum" style="margin-left:0"><span class="tag el" style="background:${(EL[sp.el] || EL.none).c}">${(EL[sp.el] || EL.none).ko}</span>${tag(SUP_KO[sp.k] || sp.k, sp.k === 'none' ? 'warn' : '')}${sp.c ? tag(`${sp.c[q]}%${sp.ar ? ' · 주변 ' + sp.ar + '칸' : ''}`) : ''}${sp.lim ? tag('턴당 1회') : ''}${((pt.adult && p.mat && sp.effAdult) || sp.eff || []).map(petEffTag).join('')}${sp.dispelBuff ? tag('버프 1개 해제') : ''}${petExtraTags(sp)}</div>
         ${sp.d ? `<div class="desc">${esc(sp.d)}</div>` : ''}</div>
-      ${pt.adult && p.mat ? `<div class="note" style="margin-left:0">실체화: 에너지 ${p.mat.init}/${p.mat.cap}에서 시작, 턴당 +50 · 피격당 +6 → 가득 차면 실체화해 아래 스킬을 순서대로 사용 (사라지면 에너지가 다시 찹니다). 실체화한 판타몬의 능력치는 캐릭터 능력치 × 계승 비율 + 레벨 고정값(게임 자료)이고, 위 입력값은 지원 스킬에 씁니다</div>` + p.skills.map((s, i) => {
+      ${pt.adult && p.mat ? `<div class="note" style="margin-left:0">실체화: 에너지 ${p.mat.init}/${p.mat.cap}에서 시작, 턴이 끝날 때 +50 · 잃은 생명 1%마다 +6 → 가득 차는 순간 실체화해 아래 스킬을 순서대로 사용 (사라지면 에너지가 다시 찹니다). 실체화한 판타몬의 능력치는 캐릭터 능력치 × 계승 비율 + 레벨 고정값(게임 자료)이고, 위 입력값은 지원 스킬에 씁니다</div>` + p.skills.map((s, i) => {
         const n = s.kind === 'heal' ? { healPct: s.hv[q] / 100, healFlat: 0 } : s.kind === 'dmg' ? { coef: s.c[q] / 100, flat: 0 } : { bv: s.bv ? s.bv[q] / 100 : 0 };
         const shield = s.kind === 'shield' ? tag(`${s.tg && s.tg.t === 'owner' ? s.tg.r + '칸 내 주인' : '아군'} · 실드 (판타몬 방어력 ${(n.bv * 100).toFixed(1)}%) · ${s.shT || 2}턴`) + tag(s.cd ? `${i + 1}번째 · ${s.cd + 1}턴마다` : `${i + 1}번째 · 매 턴`, 'time') : '';
         const tags = s.kind === 'shield' ? `<span class="tag el" style="background:${EL.none.c}">${EL.none.ko}</span>${shield}` : skillTags({ ...s, eff: undefined, cd: s.cd || 0 }, n, i + 1);

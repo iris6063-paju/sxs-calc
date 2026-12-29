@@ -721,7 +721,7 @@ export function simulate(P, seed, log) {
     cds: t.skills.map((k) => k.init), shield: 0, flip: t.team === 1, awoke: 0, elState: null, infN: 0, tideN: 0,
     mAtk: 1, aAtk: 0, mDef: 1, aDef: 0, mSpd: 1, aSpd: 0, bBlock: 0, bCrit: 0, bDmg: 0, red: 1, vuln: 0, cold: 0, riven: 0, sigil: 0, wet: 0, blind: 0, moveAdd: 0, dodgeB: 0, bAcc: 0, fAdd: 0, fRed: 0, sigilF: 0,
     dmg: 0, taken: 0, healed: 0, kills: 0, lastAil: -9, ailStreak: 0,
-    casts: 0, eye: 0, stone: 0, marks: 0, lossAcc: 0, supTurn: -1, supN: 0, petStk: 0, undyingUsed: false, above50: true, voidUsed: false, energy: 0, reactCast: -1,
+    casts: 0, eye: 0, stone: 0, marks: 0, lossAcc: 0, supTurn: -1, supN: 0, petStk: 0, undyingUsed: false, above50: true, voidUsed: false, energy: 0, enLost: 0, reactCast: -1,
   }));
   const B = { U, pvp: P.pvp, round: 1, pvpScale: 1, sumScale: 1, healScale: 1, gov: 1, castId: 0, over: false, winner: -1, now: 0, traps: [], trapN: 0, totem: false, cur: null, turnSeq: 0, elixir: [] };
   // Beauty of Balance II: the match's PvP governor on skill DMG / healing / shields (with the PvP stage effects)
@@ -772,6 +772,7 @@ export function simulate(P, seed, log) {
         case 'abreak': if (s.max) kDef += s.v * s.n; else mDef = Math.min(mDef, 1 - s.v); break;
         case 'slow': if (s.max) kSpd += s.v * s.n; else mSpd = Math.min(mSpd, 1 - s.v); break;
         case 'accUp': bAcc += s.v; break;
+        case 'retrib': bCrit -= s.v; bAcc -= s.v; break; // 핌핌 Divine Retribution (status 24414)
         case 'purity': red *= 1 - s.v; break;
         case 'atkUp': aAtk += s.v; break;
         case 'spdUp': aSpd += s.v; mv += s.move || 0; break;
@@ -911,7 +912,7 @@ export function simulate(P, seed, log) {
     // lifesteal: the PvP rate is in o.ls, the governor already in the DMG; Screaming Blade's fixed part (o.lsF, per hit)
     if ((o.ls || o.lsF) && hpDmg > 0) heal(a, a, hpDmg * (o.ls || 0) + (o.lsF || 0));
     // Decoy Clone: the HP it loses, the linked unit loses too (True DMG; shields still take it)
-    if (t.clone && hpDmg > 0 && U[t.link] && U[t.link].alive) applyDamage(a, U[t.link], Math.max(1, Math.floor(hpDmg * (t.linkV || 1))), { el: o.el, kind: 4 });
+    if (t.clone && hpDmg > 0 && U[t.link] && U[t.link].alive) applyDamage(a, U[t.link], Math.max(1, Math.floor(hpDmg * (t.linkV || 1))), { el: o.el, kind: 4, link: 1 });
     if (t.hp <= 0) { kill(t, a); return hpDmg; }
     if (ga) { pvLabel(t, '수호천사'); unseal(t, U[t.petI].sup); }
     // Shadow Form: DMG dealt up, and "combat skill cooldowns reduced by 2 turns"
@@ -935,7 +936,12 @@ export function simulate(P, seed, log) {
     // Fantomon energy / Boaro-style shield
     if (t.petI != null) {
       const p = U[t.petI];
-      if (p.mat && p.out) t.energy += 6;
+      // Fantasmia: 6 for every 1% Max HP lost to someone else's DMG (game data pets.energy); when it is full the
+      // Fantomon appears at once, even between two hits of the same skill, and takes the hits that follow
+      if (p.mat && p.out && hpDmg > 0 && a !== t && !o.link) {
+        t.enLost += hpDmg / t.hpMax; const n = Math.floor(t.enLost * 100 + 1e-7);
+        if (n > 0) { t.enLost -= n / 100; t.energy += 6 * n; if (t.energy >= p.mat.cap) spawnPet(t, p); }
+      }
       if (p.sup.k === 'shieldLoss' && t.supN < 5) { t.lossAcc += hpDmg; if (t.lossAcc >= t.hpMax * 0.15) { t.lossAcc -= t.hpMax * 0.15; t.supN++; addShield(t, t, eDef(t) * (p.sup.v.ShieldByDefence || 0), 3); } }
     }
     return hpDmg;
@@ -1644,7 +1650,7 @@ export function simulate(P, seed, log) {
     if (!cell) return;
     if (p.matSt) Object.assign(p, p.matSt);
     p.out = false; p.alive = true; p.hp = p.hpMax; p.x = cell[0]; p.y = cell[1]; occ[p.y * W + p.x] = p.id;
-    o.energy = 0; p.spawnT = p.turnNo; p.st = []; recalc(p);
+    o.energy = 0; o.enLost = 0; p.spawnT = p.turnNo; p.st = []; recalc(p);
     // not a SummonImmediateRound summon (game data immediate: false): its first turn comes one interval later
     p.next = B.now + interval(p);
     // "cooldown resets upon materialization" / once-per-materialization skills start ready again
@@ -2311,7 +2317,6 @@ export function simulate(P, seed, log) {
     if (u.alive && !B.over && u.petI != null) {
       const p = U[u.petI];
       if (p.sup.k === 'healLow' && u.hp / u.hpMax < 0.8) { heal(p, u, u.hpMax * p.sup.healPct + p.sup.healFlat); if (p.sup.cleanse && rnd() < p.sup.cleanse) cleanse(u, 1); }
-      if (p.mat && p.out) { u.energy += 50; if (u.energy >= p.mat.cap) spawnPet(u, p); }
     }
     // materialized Fantomon passive: Emerald Dew heals allies around it at its turn start
     if (u.alive && !B.over && u.regenAllies) for (const a of alliesOf(u)) if (a !== u && dist(a.x, a.y, u.x, u.y) <= u.regenAllies.r) heal(u, a, u.hpMax * u.regenAllies.pct);
@@ -2364,6 +2369,8 @@ export function simulate(P, seed, log) {
           heal(p, u, (u.hpMax - u.hp) * 0.5);
           unseal(u, sp);
         }
+        // Fantasmia: 50 when the owner's turn ends
+        if (u.alive && !B.over && p.mat && p.out) { u.energy += 50; if (u.energy >= p.mat.cap) spawnPet(u, p); }
       }
       // Evanescent Phantom: the materialized Fantomon fades after its 3rd turn
       if (u.pet && u.phantom && u.alive && u.turnNo - u.spawnT >= u.phantom.life) { kill(u, null); return; }
