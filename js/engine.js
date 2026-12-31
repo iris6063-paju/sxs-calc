@@ -632,6 +632,7 @@ export function prepare(setup) {
   });
   const units = [];
   teams.forEach((list, ti) => {
+    list.forEach((u, i) => { u.tag = i + 1; }); // the number it goes by on the page, in the order of the team's cards
     // chosen starting cells first (inside the team's box), large monsters next (front, centre-out),
     // then melee units to the front row, ranged behind; rows fill centre-out
     const taken = new Set();
@@ -2661,7 +2662,11 @@ export function monteCarlo(setup, n, seed0 = 12345, onProgress) {
   }
   return { ...agg, meta: metaOf(P) };
 }
-function metaOf(P) { return P.units.map((u) => ({ id: u.id, team: u.team, name: u.name, kind: u.kind, ref: u.ref, nth: u.nth || 0, key: u.key, cls: u.cls, level: u.level, x: u.x, y: u.y, sz: u.sz || 1, hpMax: u.hpMax, big: !!u.big, pet: !!u.pet, out: !!u.out, petId: u.petId, owner: u.owner, sum: !!u.sum, clone: !!u.clone, art: u.art })); }
+/** tag = the number a unit goes by on the page (map, unit list, cards, arena): 1, 2, 3 … on each side; a Fantomon, summon or clone has its owner's */
+function metaOf(P) {
+  const own = (u) => ((u.pet || u.sum || u.clone) && P.units[u.owner] ? own(P.units[u.owner]) : u.tag || 0);
+  return P.units.map((u) => ({ id: u.id, tag: own(u), team: u.team, name: u.name, kind: u.kind, ref: u.ref, nth: u.nth || 0, key: u.key, cls: u.cls, level: u.level, x: u.x, y: u.y, sz: u.sz || 1, hpMax: u.hpMax, big: !!u.big, pet: !!u.pet, out: !!u.out, petId: u.petId, owner: u.owner, sum: !!u.sum, clone: !!u.clone, art: u.art }));
+}
 /** HP the opposing boss(es) lost per fight, from a monteCarlo result; null when no boss stands there. The party's total
  *  also counts what it dealt to a Decoy Clone, and the boss loses that HP too, so the total holds it twice */
 export function bossTaken(res) {

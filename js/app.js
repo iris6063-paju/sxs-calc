@@ -1,7 +1,7 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
 import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, cellBox, okCell, fieldKind, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, RANK_ORDER, floorPower, powerEst, powerGap, bossTaken } from './engine.js';
-import { findCells, score } from './findcell.js';
+import { findCells } from './findcell.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
@@ -498,12 +498,19 @@ function faceHtml(d, mood, px = 34) {
   const f = m.faces, i = faceIndex(d, mood), h = Math.round((px * f.ch) / f.cw);
   return `<span class="face" title="${esc(f.labels[i] || '')}" style="width:${px}px;height:${h}px;background-image:url(${sheetURL(d, f.f)});background-size:${px * f.n}px ${h}px;background-position:-${i * px}px 0"></span>`;
 }
+/** the number badge that names a unit on the map, in the unit list, on its card and in the arena */
+const tagHtml = (t, team, own) => (t ? `<i class="ub t${team}${own ? ' own' : ''}">${t}</i>` : '');
+/** a card's number(s): the same count as the engine's (every monster of a group has its own) */
+function cardTag(u) {
+  for (const [ti, t] of state.teams.entries()) { let n = 0; for (const d of t) { const c = d.kind === 'mob' ? Math.max(1, +d.count || 1) : 1; if (d === u || d.uid === u.uid) return tagHtml(c > 1 ? `${n + 1}–${n + c}` : n + 1, ti); n += c; } }
+  return '';
+}
 function heroHtml(u) {
   const c = CLS.get(u.cls), open = openSet.has(u.uid), pet = u.pet ? PET.get(u.pet.id) : null;
   return `<article class="unit hero ${open ? 'open' : ''}" data-uid="${u.uid}">
     <div class="unit-head" data-act="toggle">
       <canvas class="ava" width="150" height="180" data-ava="${u.uid}"></canvas>
-      <div class="unit-title"><b>${esc(u.name)}</b><div class="sub">${c.ko} · Lv.${u.level}${pet ? ' · 🐾 ' + pet.ko : ''}</div><div class="mini" data-mini>${heroMini(u)}</div></div>
+      <div class="unit-title"><b>${cardTag(u)}${esc(u.name)}</b><div class="sub">${c.ko} · Lv.${u.level}${pet ? ' · 🐾 ' + pet.ko : ''}</div><div class="mini" data-mini>${heroMini(u)}</div></div>
       <div class="unit-btns"><button class="icon" data-act="dup" title="복제">⧉</button><button class="icon" data-act="del" title="삭제">✕</button></div>
     </div>
     <div class="unit-body">
@@ -574,7 +581,7 @@ function mobHtml(u) {
   return `<article class="unit mob ${open ? 'open' : ''}" data-uid="${u.uid}">
     <div class="unit-head" data-act="toggle">
       <canvas class="ava mob" width="128" height="128" data-ava="${u.uid}"></canvas>
-      <div class="unit-title"><b>${esc(mob.ko)} <span style="color:var(--accent)">×${u.count}</span></b><div class="sub">${TYPE_KO[mob.ty]} · Lv.${u.level} · ${mobHome(mob, u.sr)}</div><div class="mini"><span>공 ${fmt(st.atk)}</span><span>방 ${fmt(st.def)}</span><span>생 ${fmt(st.hp)}</span><span>속 ${fmt(st.spd)}</span></div></div>
+      <div class="unit-title"><b>${cardTag(u)}${esc(mob.ko)} <span style="color:var(--accent)">×${u.count}</span></b><div class="sub">${TYPE_KO[mob.ty]} · Lv.${u.level} · ${mobHome(mob, u.sr)}</div><div class="mini"><span>공 ${fmt(st.atk)}</span><span>방 ${fmt(st.def)}</span><span>생 ${fmt(st.hp)}</span><span>속 ${fmt(st.spd)}</span></div></div>
       <div class="unit-btns"><button class="icon" data-act="dup" title="복제">⧉</button><button class="icon" data-act="del" title="삭제">✕</button></div>
     </div>
     <div class="unit-body">
@@ -889,7 +896,8 @@ function showResults(res) {
   const p = res.wins[0] / res.n, ci = 1.96 * Math.sqrt((p * (1 - p)) / res.n) * 100, col = pctColor(p), N = res.n;
   const len = Math.PI * 80, tA = res.meta.filter((m) => m.team === 0 && !m.pet).length, tB = res.meta.filter((m) => m.team === 1 && !m.pet).length;
   const rows = [], by = new Map(); let dmgA = 0;
-  res.meta.forEach((m, i) => { const key = m.team + '|' + (m.kind === 'mob' ? m.ref : m.sum ? `s${m.owner}:${m.name}` : m.id); let r = by.get(key); if (!r) { r = { team: m.team, name: (m.sum ? '✦ ' : m.pet ? '🐾 ' : '') + m.name, n: 0, dmg: 0, lac: 0, col: 0, taken: 0, kills: 0, alive: 0 }; by.set(key, r); rows.push(r); } const a = res.units[i]; r.n++; r.dmg += a.dmg / N; r.lac += a.lac / N; r.col += a.col / N; r.taken += a.taken / N; r.kills += a.kills / N; r.alive += a.alive / N; if (m.team === 0) dmgA += a.dmg / N; });
+  res.meta.forEach((m, i) => { const key = m.team + '|' + (m.kind === 'mob' ? m.ref : m.sum ? `s${m.owner}:${m.name}` : m.id); let r = by.get(key); if (!r) { r = { team: m.team, tag: m.tag || 0, own: m.pet || m.sum, name: (m.sum ? '✦ ' : m.pet ? '🐾 ' : '') + m.name, n: 0, dmg: 0, lac: 0, col: 0, taken: 0, kills: 0, alive: 0 }; by.set(key, r); rows.push(r); } const a = res.units[i]; r.n++; r.dmg += a.dmg / N; r.lac += a.lac / N; r.col += a.col / N; r.taken += a.taken / N; r.kills += a.kills / N; r.alive += a.alive / N; if (m.team === 0) dmgA += a.dmg / N; });
+  rows.sort((a, b) => a.team - b.team || a.tag - b.tag || (a.own ? 1 : 0) - (b.own ? 1 : 0)); // the order of the cards
   const maxD = Math.max(1, ...rows.map((r) => r.dmg)), boss = bossTaken(res), clones = res.meta.some((m, i) => m.clone && m.team === 1 && res.units[i].taken > 0);
   const winTag = $('#winTag'); winTag.hidden = false; winTag.textContent = (p * 100).toFixed(1) + '%'; winTag.style.color = col; winTag.style.borderColor = col;
   $('#results').classList.remove('stale');
@@ -919,7 +927,7 @@ function showResults(res) {
     </div>
     <div class="card tbl-card">
       <div class="tblwrap"><table class="tbl"><thead><tr><th>유닛</th><th>평균 가한 대미지</th><th>받은 대미지</th><th>처치</th><th>생존율</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr class="${r.team ? 'b' : 'a'}"><td><span class="dot"></span>${esc(r.name)}${r.n > 1 ? ' ×' + r.n : ''}</td><td><span class="bar" style="width:${Math.round((r.dmg / maxD) * 90)}px"></span>${fmt(r.dmg)}${r.lac >= 1 || r.col >= 1 ? `<small class="xd" title="가한 대미지에 들어 있는 몫입니다">${[r.lac >= 1 && `열상 ${fmt(r.lac)}`, r.col >= 1 && `격돌 ${fmt(r.col)}`].filter(Boolean).join(' · ')}</small>` : ''}</td><td>${fmt(r.taken)}</td><td>${r.kills.toFixed(2)}</td><td>${((r.alive / r.n) * 100).toFixed(0)}%</td></tr>`).join('')}
+        ${rows.map((r) => `<tr class="${r.team ? 'b' : 'a'}"><td>${tagHtml(r.n > 1 ? `${r.tag}–${r.tag + r.n - 1}` : r.tag, r.team, r.own)}${esc(r.name)}${r.n > 1 ? ' ×' + r.n : ''}</td><td><span class="bar" style="width:${Math.round((r.dmg / maxD) * 90)}px"></span>${fmt(r.dmg)}${r.lac >= 1 || r.col >= 1 ? `<small class="xd" title="가한 대미지에 들어 있는 몫입니다">${[r.lac >= 1 && `열상 ${fmt(r.lac)}`, r.col >= 1 && `격돌 ${fmt(r.col)}`].filter(Boolean).join(' · ')}</small>` : ''}</td><td>${fmt(r.taken)}</td><td>${r.kills.toFixed(2)}</td><td>${((r.alive / r.n) * 100).toFixed(0)}%</td></tr>`).join('')}
       </tbody></table></div>
     </div>`;
 }
@@ -1119,21 +1127,24 @@ function drawLive() {
   const L = stage.live(); if (!L.length) { $('#liveList').innerHTML = ''; return; }
   const nm = cur ? cur.nm : unitNames(L.map((u) => u.m));
   const pos = stage.pos(), end = cur && pos && pos.done ? cur.r.events[cur.r.events.length - 1] : null;
-  $('#liveList').innerHTML = L.map((u, i) => {
+  // in the order of the numbers: a character, then its Fantomon and summons
+  const order = L.map((u, i) => i).sort((a, b) => L[a].m.team - L[b].m.team || (L[a].m.tag || 0) - (L[b].m.tag || 0) || (L[a].m.pet || L[a].m.sum ? 1 : 0) - (L[b].m.pet || L[b].m.sum ? 1 : 0) || a - b);
+  $('#liveList').innerHTML = order.map((i) => {
+    const u = L[i];
     const mood = end && u.alive ? (end.w === u.m.team ? 'joy' : 'sad') : u.mood;
     const face = u.d ? faceHtml(u.d, mood) : '';
-    if (u.hidden && !u.alive) return u.m.pet && !u.m.sum ? `<div class="lv pet off"><span class="nm">🐾 ${esc(nm[i])}</span><small>실체화 대기</small></div>` : '';
+    if (u.hidden && !u.alive) return u.m.pet && !u.m.sum ? `<div class="lv pet off"><span class="nm">${tagHtml(u.m.tag, u.m.team, 1)}🐾 ${esc(nm[i])}</span><small>실체화 대기</small></div>` : '';
     const f = Math.max(0, u.hp / u.m.hpMax), s = Math.min(1 - f, u.sh / u.m.hpMax);
     const chips = !u.alive ? '' : u.sts.map((x) => `<i class="st ${x.k === 'shield' ? 'sh' : ST_CTRL.has(x.k) ? 'cc' : x.b ? 'bf' : 'db'}">${ST_KO[x.k] || x.k}${x.n > 1 ? ' ×' + x.n : ''}${x.left ? ` · ${x.left}턴` : ''}</i>`).join('');
-    return `<div class="lv t${u.m.team}${u.alive ? '' : ' dead'}${face ? ' hasface' : ''}">${face}<span class="nm">${u.m.sum ? '✦ ' : u.m.pet ? '🐾 ' : ''}${esc(nm[i])}</span><div class="hpb"><s style="width:${(f * 100).toFixed(1)}%"></s><u style="left:${(f * 100).toFixed(1)}%;width:${(s * 100).toFixed(1)}%"></u><em>${u.alive ? `${fmtK(u.hp)} / ${fmtK(u.m.hpMax)}${u.sh > 0 ? ' +' + fmtK(u.sh) : ''}` : '쓰러짐'}</em></div>${chips ? `<div class="sts">${chips}</div>` : ''}</div>`;
+    return `<div class="lv t${u.m.team}${u.alive ? '' : ' dead'}${face ? ' hasface' : ''}">${face}<span class="nm">${tagHtml(u.m.tag, u.m.team, u.m.pet || u.m.sum)}${u.m.sum ? '✦ ' : u.m.pet ? '🐾 ' : ''}${esc(nm[i])}</span><div class="hpb"><s style="width:${(f * 100).toFixed(1)}%"></s><u style="left:${(f * 100).toFixed(1)}%;width:${(s * 100).toFixed(1)}%"></u><em>${u.alive ? `${fmtK(u.hp)} / ${fmtK(u.m.hpMax)}${u.sh > 0 ? ' +' + fmtK(u.sh) : ''}` : '쓰러짐'}</em></div>${chips ? `<div class="sts">${chips}</div>` : ''}</div>`;
   }).join('');
 }
 const ST_CTRL = new Set(['stun', 'freeze', 'immob', 'taunt', 'frenzy']);
 const fmtK = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : fmt(n));
 /* minimap: the drawn board seen from above (our team on the left); drag a fighter inside its box to choose its starting cell */
-const MM = { x0: CELL_BOX.x[0], x1: CELL_BOX.x[1], y0: CELL_BOX.y[0][0], y1: CELL_BOX.y[1][1], c: 18 };
+const MM = { x0: CELL_BOX.x[0], x1: CELL_BOX.x[1], y0: CELL_BOX.y[0][0], y1: CELL_BOX.y[1][1], c: 22 };
 let drag = null;
-function mmGeo() { const cv = $('#miniMap'), cols = MM.y1 - MM.y0 + 1, rows = MM.x1 - MM.x0 + 1; return { cv, cols, rows, c: MM.c, w: cols * MM.c, h: rows * MM.c }; }
+function mmGeo() { const cv = $('#miniMap'), cols = MM.y1 - MM.y0 + 1, rows = MM.x1 - MM.x0 + 1, room = cv.parentElement.clientWidth; if (room) MM.c = Math.max(14, Math.min(22, Math.floor(room / cols))); return { cv, cols, rows, c: MM.c, w: cols * MM.c, h: rows * MM.c }; }
 const toPx = (gx, gy) => [(gy - MM.y0 + 0.5) * MM.c, (gx - MM.x0 + 0.5) * MM.c];
 function drawMini() {
   const g = mmGeo(), dpr = Math.min(2, window.devicePixelRatio || 1), cv = g.cv;
@@ -1146,20 +1157,50 @@ function drawMini() {
     c.fillRect(px - MM.c / 2 + 0.5, py - MM.c / 2 + 0.5, MM.c - 1, MM.c - 1);
     const q = heat && heat.get(gx + ',' + gy); if (q != null) { c.fillStyle = `rgba(123, 201, 111, ${(0.06 + 0.74 * q).toFixed(3)})`; c.fillRect(px - MM.c / 2 + 0.5, py - MM.c / 2 + 0.5, MM.c - 1, MM.c - 1); }
   }
-  const L = stage.live();
+  const L = stage.live(), spots = [], best = foundNote && foundNote.best;
+  // the cells the search found: a gold frame with a star, and the number of whoever starts there once they have left it
+  if (best) for (const u of L) {
+    const cell = u.m.team === 0 && u.m.kind === 'hero' && !u.m.pet && !u.m.sum && best.get(u.m.ref); if (!cell) continue;
+    const [px, py] = toPx(cell[0], cell[1]), h = MM.c / 2;
+    c.fillStyle = 'rgba(255, 210, 74, .22)'; c.fillRect(px - h + 0.5, py - h + 0.5, MM.c - 1, MM.c - 1); c.strokeStyle = '#ffd24a'; c.lineWidth = 2; c.strokeRect(px - h + 1.5, py - h + 1.5, MM.c - 3, MM.c - 3);
+    c.fillStyle = 'rgba(255, 226, 140, .9)'; c.font = `800 ${Math.round(MM.c * 0.5)}px ${MM_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(u.m.tag, px, py + 0.5);
+  }
   L.forEach((u, i) => {
     if (u.hidden || u.x == null || u.x < 0) return;
-    const sz = u.m.sz || 1, off = sz % 2 ? 0 : 0.5; // even bodies (2×2, 4×4) centre half a cell off the anchor
-    const [px, py] = drag && drag.i === i ? [drag.px, drag.py] : toPx(u.x + off, u.y + off), r = sz > 1 ? sz * 7 : 6.5;
+    const sz = u.m.sz || 1, off = sz % 2 ? 0 : 0.5, own = u.m.pet || u.m.sum; // even bodies (2×2, 4×4) centre half a cell off the anchor
+    const [px, py] = drag && drag.i === i ? [drag.px, drag.py] : toPx(u.x + off, u.y + off), r = MM.c * (sz > 1 ? sz * 0.39 : own ? 0.32 : 0.39);
     if (sz > 1) { c.globalAlpha = u.alive ? 0.35 : 0.15; c.fillStyle = u.m.team ? '#ff6b5e' : '#5aa2ff'; c.fillRect(px - (sz * MM.c) / 2 + 1, py - (sz * MM.c) / 2 + 1, sz * MM.c - 2, sz * MM.c - 2); }
     c.globalAlpha = u.alive ? 1 : 0.35;
     c.fillStyle = u.m.team ? '#ff6b5e' : '#5aa2ff'; c.beginPath(); c.arc(px, py, r, 0, 7); c.fill();
     if (u.alive) { c.strokeStyle = '#fff'; c.lineWidth = 1.6; c.beginPath(); c.arc(px, py, r + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, u.hp / u.m.hpMax)); c.stroke(); }
-    if (u.m.pet) { c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(px, py, 2.5, 0, 7); c.fill(); }
-    if (editing && fixedCellOf(u.m)) { c.strokeStyle = '#ffd24a'; c.lineWidth = 1.5; c.strokeRect(px - MM.c / 2 + 1.5, py - MM.c / 2 + 1.5, MM.c - 3, MM.c - 3); }
+    if (own) { c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(px, py, r - 1.6, 0, 7); c.fill(); }
+    if (u.m.tag) { c.fillStyle = own ? '#4a3a10' : '#fff'; c.font = `800 ${Math.round(sz > 1 ? r * 1.1 : own ? r * 1.35 : r * (u.m.tag > 9 ? 1.15 : 1.4))}px ${MM_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(u.m.tag, px, py + 0.5); }
+    spots.push({ u, i, px, py, r: Math.max(r + 2, sz > 1 ? (sz * MM.c) / 2 : 0), own });
+    if (editing && !(best && u.m.team === 0) && fixedCellOf(u.m)) { c.strokeStyle = '#ffd24a'; c.lineWidth = 1.5; c.strokeRect(px - MM.c / 2 + 1.5, py - MM.c / 2 + 1.5, MM.c - 3, MM.c - 3); }
     c.globalAlpha = 1;
   });
-  $('#mmCap').textContent = finding ? finding.text : editing ? (kind !== 'pve' ? `시작 위치 · ${kind === 'duel' ? '1:1 대전은 진영마다 3×3칸' : '대전은 진영마다 5×4칸'} · 색칠된 칸 안에서 끌어 옮기기` : '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기') : '실시간 위치 · 원 둘레 = 남은 생명';
+  if (best) for (const cell of best.values()) { const [px, py] = toPx(cell[0], cell[1]), h = MM.c / 2; mmText(c, '★', px + h - 2, py - h + 3, 11, 'center', '#ffd24a'); }
+  mmNames(c, g, spots);
+  $('#mmCap').textContent = finding ? finding.text : editing ? (kind !== 'pve' ? `시작 위치 · ${kind === 'duel' ? '1:1 대전은 진영마다 3×3칸' : '대전은 진영마다 5×4칸'} · 색칠된 칸 안에서 끌어 옮기기` : '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기') : best ? '실시간 위치 · 원 둘레 = 남은 생명 · ★ = 찾은 시작 칸' : '실시간 위치 · 원 둘레 = 남은 생명';
+}
+const MM_FONT = 'system-ui, "Malgun Gothic", sans-serif';
+function mmText(c, t, x, y, px, align, col) { c.font = `700 ${px}px ${MM_FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(16, 14, 12, .92)'; c.lineWidth = 3; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); }
+/** names beside the units, wherever there is room: characters and big monsters first, one name for a group of monsters */
+function mmNames(c, g, spots) {
+  const px = MM.c >= 20 ? 11 : 10, boxes = spots.map((s) => [s.px - s.r, s.py - s.r, s.px + s.r, s.py + s.r]), h = px / 2 + 1;
+  const want = spots.filter((s) => !s.own && s.u.alive && (s.u.m.kind !== 'mob' || !s.u.m.nth)).sort((a, b) => (b.u.m.kind === 'hero') - (a.u.m.kind === 'hero') || (b.u.m.sz || 1) - (a.u.m.sz || 1));
+  c.font = `700 ${px}px ${MM_FONT}`;
+  const free = (b) => b[0] >= 0 && b[1] >= 0 && b[2] <= g.w && b[3] <= g.h && !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  for (const s of want) {
+    const full = [...String(s.u.m.name)], back = s.u.m.team ? 1 : -1; // our names on the left of the unit, theirs on the right: away from the fight
+    find: for (const n of [full.length, 6, 4, 3]) {
+      if (n > full.length) continue; const t = full.length > n ? full.slice(0, n).join('') + '…' : full.join(''); c.font = `700 ${px}px ${MM_FONT}`; const w = c.measureText(t).width;
+      for (const [x, y] of [[s.px + back * (s.r + 2 + w / 2), s.py], [s.px, s.py - s.r - h - 1], [s.px, s.py + s.r + h + 1], [s.px - back * (s.r + 2 + w / 2), s.py]]) {
+        const b = [x - w / 2, y - h, x + w / 2, y + h]; if (!free(b)) continue;
+        boxes.push(b); mmText(c, t, x, y, px, 'center', s.u.m.team ? '#ffc9c3' : '#cfe3ff'); break find;
+      }
+    }
+  }
 }
 const defOf = (m) => { for (const t of state.teams) for (const d of t) if (d.uid === m.ref) return d; return null; };
 const fixedCellOf = (m) => { const d = defOf(m); return d && okCell(d.cell, m.team, fieldKind(state)) && (m.kind !== 'mob' || !m.nth) ? d.cell : null; };
@@ -1170,7 +1211,7 @@ function mmPick(e) {
 $('#miniMap').addEventListener('pointerdown', (e) => {
   if (running || finding) return;
   const p = mmPick(e), L = stage.live();
-  let best = -1, bd = 12;
+  let best = -1, bd = MM.c * 0.7;
   L.forEach((u, i) => { if (u.hidden || u.m.pet || (u.m.kind === 'mob' && u.m.nth)) return; const [x, y] = toPx(u.x, u.y), d = Math.hypot(x - p.px, y - p.py); if (d < bd) { bd = d; best = i; } });
   if (best < 0) return;
   if (cur) { showRoster(); } // leave the replay: edit the starting setup
@@ -1187,7 +1228,7 @@ $('#mmReset').addEventListener('click', () => { for (const t of state.teams) for
 
 /* starting-cell search (js/findcell.js) on a few workers of its own */
 function findPool() {
-  const size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)), wait = new Map(), queue = []; let ws = [], seq = 0, dead = false;
+  const size = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1)), wait = new Map(), queue = []; let ws = [], seq = 0, dead = false;
   try { ws = Array.from({ length: size }, () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })); } catch (e) { ws.forEach((w) => w.terminate()); throw new Error('이 브라우저에서는 칸 찾기를 쓸 수 없습니다'); }
   const next = (w) => { const j = queue.shift(); w.idle = !j; if (j) { w.job = j.id; w.postMessage({ id: j.id, setup: j.setup, n: j.n, seed: j.seed, brief: 1 }); } };
   const fail = (err) => { for (const p of wait.values()) p.reject(err); wait.clear(); queue.length = 0; };
@@ -1202,12 +1243,20 @@ function findPool() {
     close: () => { dead = true; ws.forEach((w) => w.terminate()); for (const p of wait.values()) p.resolve(null); wait.clear(); queue.length = 0; },
   };
 }
-// a search samples 600 fights: whole percents, so the full run that follows does not seem to contradict it
+// a search ends on some 1,500 fights: whole percents, so the full run that follows does not seem to contradict it
 const pctAbout = (p) => (p > 0 && p < 0.01 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
 function showNote() {
   const el = $('#mmNote'); el.hidden = !foundNote; el.textContent = '';
   if (!foundNote) return;
-  const t = document.createElement('span'); t.textContent = foundNote.text; el.append(t);
+  const t = document.createElement('span'), line = document.createElement('b'); line.textContent = foundNote.text; t.append(line); el.append(t);
+  // who starts where, in the words of the map: counted from the row nearest the enemy and from the top
+  if (foundNote.best) {
+    const box = cellBox(fieldKind(state)); let n = 0;
+    for (const d of state.teams[0]) {
+      n += d.kind === 'mob' ? Math.max(1, +d.count || 1) : 1; const c = foundNote.best.get(d.uid); if (!c) continue;
+      const row = document.createElement('small'); row.innerHTML = `${tagHtml(n, 0)}<em>${esc(d.name)}</em> ★ 앞에서 ${box.y[0][1] - c[1] + 1}번째 줄 · 위에서 ${c[0] - box.x[0] + 1}번째 칸`; t.append(row);
+    }
+  }
   if (foundNote.back) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = '되돌리기'; b.onclick = () => { const back = foundNote.back; foundNote = null; for (const d of state.teams[0]) if (back.has(d.uid)) { const c = back.get(d.uid); if (c) d.cell = c; else delete d.cell; } touch(true); showNote(); showRoster(); }; el.append(b); }
 }
 function findButtons() { $('#mmFind').textContent = finding ? '멈추기' : '좋은 칸 찾기'; $('#mmFind').classList.toggle('on', !!finding); $('#mmFind').disabled = running; $('#mmReset').disabled = !!finding; $('#runBtn').disabled = running || !!finding; }
@@ -1219,26 +1268,29 @@ async function startFind() {
   if (!heroes.length || !state.teams[1].length) return toast('아군 캐릭터와 상대가 필요합니다');
   clearTimeout(rosterT);
   let pool; try { pool = findPool(); } catch (e) { return toast(e.message); }
-  const setup = toSetup(), me = { pool, heat: null, text: '좋은 시작 칸을 찾는 중… 0%' };
+  const setup = toSetup(), me = { pool, heat: null, text: '승률이 가장 높은 칸을 찾는 중… 0%' };
   foundNote = null; showNote(); finding = me; findButtons(); showRoster();
   try {
     const r = await findCells({
-      setup, evalFn: pool.run, lanes: pool.size, seed: (Math.random() * 2 ** 31) | 0, stop: () => finding !== me,
-      onStep: ({ done, total, uid: id, cells }) => {
-        const who = heroes.length > 1 && id ? ` · ${(heroes.find((h) => h.uid === id) || {}).name || ''}` : '';
-        if (cells) { const v = [...cells].map(([k, m]) => [k, score(m, 0.3)]), hi = Math.max(...v.map((x) => x[1])), lo = Math.min(...v.map((x) => x[1])); me.heat = new Map(v.map(([k, x]) => [k, hi > lo ? ((x - lo) / (hi - lo)) ** 2 : 0])); }
-        me.text = `좋은 시작 칸을 찾는 중… ${Math.round((100 * done) / total)}%${who}`; if (finding === me) drawMini();
+      setup, evalFn: pool.run, seed: (Math.random() * 2 ** 31) | 0, stop: () => finding !== me,
+      onStep: ({ done, cells }) => {
+        if (cells) { const v = [...cells], hi = Math.max(...v.map((x) => x[1])), lo = Math.min(...v.map((x) => x[1])); me.heat = new Map(v.map(([k, x]) => [k, hi > lo ? ((x - lo) / (hi - lo)) ** 2 : 0])); }
+        me.text = `승률이 가장 높은 ${heroes.length > 1 ? '진형을' : '칸을'} 찾는 중… ${Math.round(100 * done)}%`; if (finding === me) drawMini();
       },
     });
     if (!r || finding !== me) return;
     finding = null; pool.close(); findButtons();
     const a = r.before, b = r.after;
-    if (!r.kind) { drawMini(); foundNote = { text: r.full ? '지금 자리에서 이미 모두 이깁니다. 옮기지 않았습니다.' : `지금 자리(승률 약 ${pctAbout(a.win)})보다 뚜렷하게 나은 칸이 없습니다. 옮기지 않았습니다.` }; showNote(); return; }
+    const what = heroes.length > 1 ? '진형' : '칸';
+    if (!r.kind) { // it is where they already stand
+      foundNote = { best: r.to, text: r.full ? '지금 자리가 최고입니다: 이미 모두 이깁니다(승률 100%)' : a.win >= 0.01 ? `지금 자리가 최고입니다: 승률 약 ${pctAbout(a.win)}` : a.boss > 0 ? `지금 자리가 최고입니다: 보스 대미지 약 ${fmtP(a.boss)}` : `지금 자리가 최고이지만 거의 이기지 못합니다(승률 ${pctAbout(a.win)})` };
+      showNote(); drawMini(); return;
+    }
     const back = new Map(state.teams[0].filter((d) => r.to.has(d.uid)).map((d) => [d.uid, d.cell]));
     for (const d of state.teams[0]) if (r.to.has(d.uid)) d.cell = r.to.get(d.uid);
     touch(true); showRoster();
-    foundNote = { back, text: r.kind === 'win' ? `시작 칸을 옮겼습니다: 승률 약 ${pctAbout(a.win)} → 약 ${pctAbout(b.win)}` : a.boss > 0 ? `시작 칸을 옮겼습니다: 보스 대미지 약 ${fmtP(a.boss)} → 약 ${fmtP(b.boss)}` : `어느 칸에서도 거의 이기지 못합니다(최고 ${pctAbout(b.win)}). 상대 생명을 가장 많이 깎는 칸으로 옮겼습니다: 남은 생명 ${Math.round(a.hpB * 100)}% → ${Math.round(b.hpB * 100)}%` };
-    showNote(); run();
+    foundNote = { back, best: r.to, text: r.kind === 'win' ? `승률이 가장 높은 ${what}으로 옮겼습니다: 약 ${pctAbout(a.win)} → 약 ${pctAbout(b.win)}${r.clear ? '' : ' (차이는 작습니다)'}` : a.boss > 0 ? `보스 대미지가 가장 큰 ${what}으로 옮겼습니다: 약 ${fmtP(a.boss)} → 약 ${fmtP(b.boss)}` : `어느 ${what}에서도 거의 이기지 못합니다(최고 ${pctAbout(b.win)}). 상대 생명을 가장 많이 깎는 ${what}으로 옮겼습니다: 남은 생명 ${Math.round(a.hpB * 100)}% → ${Math.round(b.hpB * 100)}%` };
+    showNote(); drawMini(); run();
   } catch (e) { console.error(e); if (finding === me) stopFind(); toast('칸 찾기 오류: ' + e.message); } finally { pool.close(); }
 }
 $('#mmFind').addEventListener('click', startFind);
@@ -1256,7 +1308,7 @@ $('#groundSel').innerHTML = GROUND_LIST.map(([k, ko]) => `<option value="${k}">$
 $('#groundSel').value = state.ground || 'colosseum'; stage.setGround(state.ground || 'colosseum');
 $('#groundSel').addEventListener('change', (e) => { state.ground = e.target.value; stage.setGround(state.ground); touch(true); });
 $('#topBtn').addEventListener('click', () => { stage.setTopView(!stage.isTopView()); $('#topBtn').classList.toggle('on', stage.isTopView()); });
-window.addEventListener('resize', () => { drawStrip(); });
+window.addEventListener('resize', () => { drawStrip(); drawMini(); });
 $('#viewBtn').addEventListener('click', () => { stage.resetView(); $('#topBtn').classList.remove('on'); });
 $('#viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
 $('#zoomIn').addEventListener('click', () => stage.zoom(0.82));

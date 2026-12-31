@@ -341,6 +341,8 @@ export function createStage(canvas, sharedTerm) {
     c.fillStyle = 'rgba(20,16,14,.85)'; c.beginPath(); c.roundRect(bx, by, 128, 20, 8); c.fill();
     c.fillStyle = u.m.team ? '#ff6b5e' : '#5aa2ff'; c.beginPath(); c.roundRect(bx + 3, by + 3, Math.max(4, 122 * f), 14, 6); c.fill();
     if (s > 0) { c.fillStyle = 'rgba(240,248,255,.92)'; c.beginPath(); c.roundRect(bx + 3, by + 3, Math.max(4, 122 * s), 5, 3); c.fill(); }
+    // the number of the map and the unit list, at the left end of the bar (a Fantomon or summon: its owner's)
+    if (u.m.tag && u.alive) { const own = u.m.pet || u.m.sum; c.fillStyle = 'rgba(20,16,14,.85)'; c.beginPath(); c.arc(48, by + 10, 16, 0, 7); c.fill(); c.fillStyle = own ? '#ffe9a8' : u.m.team ? '#ff6b5e' : '#5aa2ff'; c.beginPath(); c.arc(48, by + 10, 13.5, 0, 7); c.fill(); c.fillStyle = own ? '#4a3a10' : '#fff'; c.font = `800 ${u.m.tag > 9 ? 16 : 20}px ${SANS}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(u.m.tag, 48, by + 11); c.textAlign = 'left'; }
     // status chips: control → debuffs → buffs, at most 2 + a count
     if (u.sts.size && u.alive) {
       const list = [...u.sts].sort((a, b) => stOrder(a) - stOrder(b));
