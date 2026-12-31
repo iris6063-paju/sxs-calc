@@ -1,5 +1,5 @@
 // Collision DMG (격돌), Laceration (열상), action delay and the turn clock: node tools/test_impact.mjs
-import { heroBase, prepare, simulate, roster, ALL_MOBS, SK, okCell, PVP_BOX, CELL_BOX, fpOf } from '../js/engine.js';
+import { heroBase, prepare, simulate, roster, ALL_MOBS, SK, okCell, fieldKind, PVP_BOX, DUEL_BOX, CELL_BOX, fpOf } from '../js/engine.js';
 import { cellsFor, findCells, measure } from '../js/findcell.js';
 
 let bad = 0;
@@ -64,17 +64,25 @@ const want = (P, id) => Math.floor(Math.min(0.1 * P.units[id].hpMax, 0.6 * P.uni
   for (let s = 1; s <= 8; s++) { const P = prepare({ mode: 'pve', roundCap: 12, teams: [[hero({ spd: b.spd * 3, atk: 1, hp: 1e15 })], [mob(raider, [8, 12])]] }); n += simulate(P, s, true).events.filter((e) => e.e === 'bar' && e.t === 0 && e.v > 0).length; }
   ok(n > 0, `${raider.en}'s Whirling Veil delays the hero (${n}×)`);
 }
-// 5) PvP starting cells: 5 columns × 4 rows per side, one empty row between them
+// 5) PvP starting cells: 5 columns × 4 rows per side, 3 × 3 in a 1:1 duel, one empty row between them
 {
-  const all = cellsFor('pvp'); ok(all.length === 20 && cellsFor('pve').length === 91, `cells to start on: PvP ${all.length}, against monsters ${cellsFor('pve').length}`);
+  const all = cellsFor('pvp'); ok(all.length === 20 && cellsFor('duel').length === 9 && cellsFor('pve').length === 91, `cells to start on: PvP ${all.length}, 1:1 ${cellsFor('duel').length}, against monsters ${cellsFor('pve').length}`);
   const inBox = (u) => fpOf(u).every(([dx, dy]) => okCell([u.x + dx, u.y + dy], u.team, 'pvp'));
   const four = (c) => [0, 1, 2, 3].map((i) => hero({ u: c + i, cell: undefined })), m = roster({ mode: 'pvp', teams: [four(0), four(4)] }).filter((u) => !u.out);
   ok(m.length === 8 && m.every(inBox) && new Set(m.map((u) => u.x + ',' + u.y)).size === 8, 'four against four: everybody inside the box');
-  const far = roster({ mode: 'pvp', teams: [[hero({ cell: [4, 3] })], [hero({ u: 1, cell: [16, 17] })]] }), pve = roster({ mode: 'pve', teams: [[hero({ cell: [4, 3] })], [mob(small, [16, 17])]] });
+  const two = (a, b2) => ({ mode: 'pvp', teams: [[hero({ cell: a }), hero({ u: 2, cell: undefined })], [hero({ u: 1, cell: b2 }), hero({ u: 3, cell: undefined })]] }), who = (s, uid) => roster(s).find((u) => u.ref === uid);
+  const far = roster(two([4, 3], [16, 17])), pve = roster({ mode: 'pve', teams: [[hero({ cell: [4, 3] })], [mob(small, [16, 17])]] });
   ok(far.every(inBox), 'a cell saved for a monster fight is not used in PvP'); ok(pve[0].x === 4 && pve[0].y === 3, 'and still is against monsters');
-  const at = roster({ mode: 'pvp', teams: [[hero({ cell: [12, 6] })], [hero({ u: 1, cell: [8, 14] })]] }); ok(at[0].x === 12 && at[0].y === 6 && at[1].x === 8 && at[1].y === 14, 'the corners of the box can be chosen');
+  const c0 = who(two([12, 6], [8, 14]), 'h0'), c1 = who(two([12, 6], [8, 14]), 'h1'); ok(c0.x === 12 && c0.y === 6 && c1.x === 8 && c1.y === 14, 'the corners of the box can be chosen');
+  // 1:1: the box is 3 × 3, a cell outside it (fine in a party fight) falls back to the entry cell
+  const d = (a, b2) => roster({ mode: 'pvp', teams: [[hero({ cell: a })], [hero({ u: 1, cell: b2 })]] }).map((u) => `${u.x},${u.y}`).join(' ');
+  ok(fieldKind({ mode: 'pvp', teams: [[{}], [{}]] }) === 'duel' && fieldKind(two()) === 'pvp' && fieldKind({ mode: 'pve', teams: [[{}], [{}]] }) === 'pve', 'one against one is a duel, more is a party fight');
+  ok(d(undefined, undefined) === '10,8 10,12' && d([12, 6], [8, 14]) === '10,8 10,12' && d([9, 7], [11, 13]) === '9,7 11,13', `1:1 entry cells ${d()}, corners ${d([9, 7], [11, 13])}`);
+  ok(DUEL_BOX.y[1][0] - DUEL_BOX.y[0][1] === 2 && cellsFor('duel').every((c) => okCell(c, 0, 'pvp')), 'the 3×3 box lies inside the 5×4 one');
   ok(PVP_BOX.x[0] >= CELL_BOX.x[0] && PVP_BOX.y[1][0] - PVP_BOX.y[0][1] === 2, 'one empty row between the sides');
-  const seen = new Set(), r = await findCells({ setup: { mode: 'pvp', teams: [[hero({ cell: undefined })], [hero({ u: 1, cell: undefined })]] }, seed: 3, evalFn: async (s, n) => { const c = s.teams[0][0].cell; seen.add(String(c)); const w = c[0] === 12 && c[1] === 6 ? 0.8 : 0.3; return { n, win: w, hpA: 0.5, hpB: 1 - w, boss: null, rounds: 5 }; } });
+  const seen = new Set(), r = await findCells({ setup: { mode: 'pvp', teams: [[hero({ cell: undefined })], [hero({ u: 1, cell: undefined }), hero({ u: 2, cell: undefined })]] }, seed: 3, evalFn: async (s, n) => { const c = s.teams[0][0].cell; seen.add(String(c)); const w = c[0] === 12 && c[1] === 6 ? 0.8 : 0.3; return { n, win: w, hpA: 0.5, hpB: 1 - w, boss: null, rounds: 5 }; } });
   ok(seen.size === 20 && String(r.to.get('h0')) === '12,6' && !!measure, `the cell search stays inside it (${seen.size} cells tried)`);
+  const s1 = new Set(); await findCells({ setup: { mode: 'pvp', teams: [[hero({ cell: undefined })], [hero({ u: 1, cell: undefined })]] }, seed: 3, evalFn: async (s, n) => { s1.add(String(s.teams[0][0].cell)); return { n, win: 0.3, hpA: 0.5, hpB: 0.7, boss: null, rounds: 5 }; } });
+  ok(s1.size === 9, `and in a duel inside the 3×3 (${s1.size} cells tried)`);
 }
 console.log(bad ? `${bad} FAILED` : 'all impact tests passed'); process.exit(bad ? 1 : 0);

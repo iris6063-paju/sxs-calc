@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
-import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, cellBox, okCell, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, RANK_ORDER, floorPower, powerEst, powerGap, bossTaken } from './engine.js';
+import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, cellBox, okCell, fieldKind, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, RANK_ORDER, floorPower, powerEst, powerGap, bossTaken } from './engine.js';
 import { findCells, score } from './findcell.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
@@ -1139,7 +1139,7 @@ function drawMini() {
   const g = mmGeo(), dpr = Math.min(2, window.devicePixelRatio || 1), cv = g.cv;
   if (cv.width !== g.w * dpr) { cv.width = g.w * dpr; cv.height = g.h * dpr; cv.style.width = g.w + 'px'; cv.style.height = g.h + 'px'; }
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.w, g.h);
-  const editing = !cur, box = cellBox(state.mode), heat = finding && finding.heat; // the search's cells so far: the greener, the better
+  const editing = !cur, kind = fieldKind(state), box = cellBox(kind), heat = finding && finding.heat; // the search's cells so far: the greener, the better
   for (let gy = MM.y0; gy <= MM.y1; gy++) for (let gx = MM.x0; gx <= MM.x1; gx++) {
     const [px, py] = toPx(gx, gy), inX = gx >= box.x[0] && gx <= box.x[1], boxA = inX && gy >= box.y[0][0] && gy <= box.y[0][1], boxB = inX && gy >= box.y[1][0] && gy <= box.y[1][1];
     c.fillStyle = (gx + gy) & 1 ? '#2b2925' : '#26241f'; if (editing && boxA) c.fillStyle = (gx + gy) & 1 ? '#25324a' : '#212d43'; if (editing && boxB) c.fillStyle = (gx + gy) & 1 ? '#45282a' : '#3e2426';
@@ -1159,10 +1159,10 @@ function drawMini() {
     if (editing && fixedCellOf(u.m)) { c.strokeStyle = '#ffd24a'; c.lineWidth = 1.5; c.strokeRect(px - MM.c / 2 + 1.5, py - MM.c / 2 + 1.5, MM.c - 3, MM.c - 3); }
     c.globalAlpha = 1;
   });
-  $('#mmCap').textContent = finding ? finding.text : editing ? (state.mode === 'pvp' ? '시작 위치 · 대전은 진영마다 5×4칸 · 색칠된 칸 안에서 끌어 옮기기' : '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기') : '실시간 위치 · 원 둘레 = 남은 생명';
+  $('#mmCap').textContent = finding ? finding.text : editing ? (kind !== 'pve' ? `시작 위치 · ${kind === 'duel' ? '1:1 대전은 진영마다 3×3칸' : '대전은 진영마다 5×4칸'} · 색칠된 칸 안에서 끌어 옮기기` : '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기') : '실시간 위치 · 원 둘레 = 남은 생명';
 }
 const defOf = (m) => { for (const t of state.teams) for (const d of t) if (d.uid === m.ref) return d; return null; };
-const fixedCellOf = (m) => { const d = defOf(m); return d && okCell(d.cell, m.team, state.mode) && (m.kind !== 'mob' || !m.nth) ? d.cell : null; };
+const fixedCellOf = (m) => { const d = defOf(m); return d && okCell(d.cell, m.team, fieldKind(state)) && (m.kind !== 'mob' || !m.nth) ? d.cell : null; };
 function mmPick(e) {
   const g = mmGeo(), rect = g.cv.getBoundingClientRect(), px = e.clientX - rect.left, py = e.clientY - rect.top;
   return { px, py, gy: Math.round(px / MM.c - 0.5) + MM.y0, gx: Math.round(py / MM.c - 0.5) + MM.x0 };
@@ -1180,7 +1180,7 @@ $('#miniMap').addEventListener('pointermove', (e) => { if (!drag) return; const 
 $('#miniMap').addEventListener('pointerup', (e) => {
   if (!drag) return;
   const p = mmPick(e), t = drag.m.team, d = defOf(drag.m); drag = null;
-  if (d && okCell([p.gx, p.gy], t, state.mode)) { d.cell = [p.gx, p.gy]; touch(true); showRoster(); }
+  if (d && okCell([p.gx, p.gy], t, fieldKind(state))) { d.cell = [p.gx, p.gy]; touch(true); showRoster(); }
   else { toast(t ? '상대는 빨간 칸 안에만 놓을 수 있습니다' : '아군은 파란 칸 안에만 놓을 수 있습니다'); drawMini(); }
 });
 $('#mmReset').addEventListener('click', () => { for (const t of state.teams) for (const d of t) delete d.cell; touch(true); showRoster(); });

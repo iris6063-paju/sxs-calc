@@ -611,12 +611,18 @@ export const CELL_BOX = { x: [4, 16], y: [[3, 9], [11, 17]] };
 /** PvP: the game's party screen has 5 columns × 4 rows per side, around the middle
  *  column with one empty row between the sides (purrwikimania.com, Team Challenge: columns 9–13, rows 7–10 / 12–15) */
 export const PVP_BOX = { x: [8, 12], y: [[6, 9], [11, 14]] };
-export const cellBox = (mode) => (mode === 'pvp' ? PVP_BOX : CELL_BOX);
-/** may a unit of team ti start on cell c in this mode? */
-export const okCell = (c, ti, mode) => { const b = cellBox(mode); return Array.isArray(c) && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= b.x[0] && c[0] <= b.x[1] && c[1] >= b.y[ti][0] && c[1] <= b.y[ti][1]; };
+/** a 1:1 duel: 3 × 3 per side, around each side's entry cell (columns 10–12, rows 8–10 / 12–14 on that site), which is
+ *  where a fighter with no chosen cell starts */
+export const DUEL_BOX = { x: [9, 11], y: [[7, 9], [11, 13]] };
+const DUEL_ENTRY = [[10, 8], [10, 12]];
+/** which starting area a setup has: 'pve' | 'pvp' | 'duel' (one unit against one) */
+export const fieldKind = (setup) => (setup.mode !== 'pvp' ? 'pve' : setup.teams.every((t) => t.length === 1 && !(t[0].count > 1)) ? 'duel' : 'pvp');
+export const cellBox = (kind) => (kind === 'duel' ? DUEL_BOX : kind === 'pvp' ? PVP_BOX : CELL_BOX);
+/** may a unit of team ti start on cell c in this kind of fight? */
+export const okCell = (c, ti, kind) => { const b = cellBox(kind); return Array.isArray(c) && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= b.x[0] && c[0] <= b.x[1] && c[1] >= b.y[ti][0] && c[1] <= b.y[ti][1]; };
 /** setup: { mode:'pve'|'pvp', teams:[[def...],[def...]], roundCap, pvpBalance, mobCoef } — a def may carry cell:[x,y] */
 export function prepare(setup) {
-  const opts = { mobCoef: setup.mobCoef, pvEst: setup.pvEst };
+  const opts = { mobCoef: setup.mobCoef, pvEst: setup.pvEst }, field = fieldKind(setup);
   const teams = [[], []];
   setup.teams.forEach((defs, ti) => {
     for (const d of defs) {
@@ -633,7 +639,8 @@ export function prepare(setup) {
     const onSide = (y) => (ti === 0 ? y <= 9 : y >= 11);
     const canPut = (u, x, y) => cellsAt(u, x, y).every(([cx, cy]) => cx >= 0 && cy >= 0 && cx < W && cy < H && onSide(cy) && !taken.has(cy * W + cx));
     const put = (u, x, y) => { u.x = x; u.y = y; for (const [cx, cy] of cellsAt(u, x, y)) taken.add(cy * W + cx); };
-    for (const u of list) if (okCell(u.cellReq, ti, setup.mode) && canPut(u, u.cellReq[0], u.cellReq[1])) { u.fixedCell = 1; put(u, u.cellReq[0], u.cellReq[1]); }
+    for (const u of list) if (okCell(u.cellReq, ti, field) && canPut(u, u.cellReq[0], u.cellReq[1])) { u.fixedCell = 1; put(u, u.cellReq[0], u.cellReq[1]); }
+    if (field === 'duel' && !list[0].fixedCell && canPut(list[0], ...DUEL_ENTRY[ti])) { list[0].fixedCell = 1; put(list[0], ...DUEL_ENTRY[ti]); }
     const withReach = list.map((u) => ({ u, reach: Math.max(0, ...u.skills.filter((k) => k.s.kind === 'dmg').map((k) => skillReach(k.s))) || 1 }));
     withReach.sort((a, b) => a.reach - b.reach);
     for (const { u } of withReach) if (!u.fixedCell && u.sz > 1) {

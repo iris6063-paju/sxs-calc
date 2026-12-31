@@ -4,7 +4,7 @@
 // One character at a time (the others stay), every free cell gets a few fights, the best ones more, and more again; the
 // runs of a cell add up over the rounds. The cell found is then compared with the placement it started from on fresh
 // seeds, so a cell that was only lucky in the search is not reported as better.
-import { cellBox, roster, bossTaken } from './engine.js';
+import { cellBox, fieldKind, roster, bossTaken } from './engine.js';
 
 /** what the search needs of a monteCarlo result */
 export function measure(res) {
@@ -19,8 +19,8 @@ const merge = (a, b) => {
  *  apart when the win rates are equal, above all when nothing wins or the boss is not meant to die */
 export const score = (m, w = 0.02) => m.win + w * (1 - m.hpB + m.win * m.hpA);
 
-/** every cell our side may start on: 13 × 7 against monsters, the game's 5 × 4 in PvP */
-export const cellsFor = (mode) => { const b = cellBox(mode), out = []; for (let x = b.x[0]; x <= b.x[1]; x++) for (let y = b.y[0][0]; y <= b.y[0][1]; y++) out.push([x, y]); return out; };
+/** every cell our side may start on: 13 × 7 against monsters, the game's 5 × 4 in PvP and 3 × 3 in a 1:1 duel */
+export const cellsFor = (kind) => { const b = cellBox(kind), out = []; for (let x = b.x[0]; x <= b.x[1]; x++) for (let y = b.y[0][0]; y <= b.y[0][1]; y++) out.push([x, y]); return out; };
 export const CELLS = cellsFor('pve');
 const key = (c) => c[0] + ',' + c[1];
 
@@ -40,7 +40,7 @@ export function better(a, b) {
  *  onStep({ done, total, uid, cells: Map('x,y' → measure), best }) after every batch; stop() → true ends the search.
  *  → null when stopped, else { from, to, before, after, kind, tested, best: Map(uid → [x, y]) } */
 export async function findCells({ setup, evalFn, lanes = 1, seed = 1, budgetMs = 30000, onStep = () => {}, stop = () => false }) {
-  const heroes = setup.teams[0].filter((u) => u.kind === 'hero').map((u) => u.uid), all = cellsFor(setup.mode);
+  const heroes = setup.teams[0].filter((u) => u.kind === 'hero').map((u) => u.uid), all = cellsFor(fieldKind(setup));
   if (!heroes.length || !setup.teams[1].length) throw new Error('캐릭터와 상대가 필요합니다');
   // everyone on an explicit cell, so moving one character does not reshuffle the automatic places of the others
   const cellsOf = (s) => { const m = new Map(); for (const u of roster(s)) if (u.team === 0 && u.kind === 'hero' && !u.pet && heroes.includes(u.ref)) m.set(u.ref, [u.x, u.y]); return m; };
