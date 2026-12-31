@@ -4,7 +4,7 @@
 // One character at a time (the others stay), every free cell gets a few fights, the best ones more, and more again; the
 // runs of a cell add up over the rounds. The cell found is then compared with the placement it started from on fresh
 // seeds, so a cell that was only lucky in the search is not reported as better.
-import { CELL_BOX, roster, bossTaken } from './engine.js';
+import { cellBox, roster, bossTaken } from './engine.js';
 
 /** what the search needs of a monteCarlo result */
 export function measure(res) {
@@ -19,8 +19,9 @@ const merge = (a, b) => {
  *  apart when the win rates are equal, above all when nothing wins or the boss is not meant to die */
 export const score = (m, w = 0.02) => m.win + w * (1 - m.hpB + m.win * m.hpA);
 
-export const CELLS = [];
-for (let x = CELL_BOX.x[0]; x <= CELL_BOX.x[1]; x++) for (let y = CELL_BOX.y[0][0]; y <= CELL_BOX.y[0][1]; y++) CELLS.push([x, y]);
+/** every cell our side may start on: 13 × 7 against monsters, the game's 5 × 4 in PvP */
+export const cellsFor = (mode) => { const b = cellBox(mode), out = []; for (let x = b.x[0]; x <= b.x[1]; x++) for (let y = b.y[0][0]; y <= b.y[0][1]; y++) out.push([x, y]); return out; };
+export const CELLS = cellsFor('pve');
 const key = (c) => c[0] + ',' + c[1];
 
 /** a setup with our characters on these cells: Map(uid → [x, y]) */
@@ -39,7 +40,7 @@ export function better(a, b) {
  *  onStep({ done, total, uid, cells: Map('x,y' → measure), best }) after every batch; stop() → true ends the search.
  *  → null when stopped, else { from, to, before, after, kind, tested, best: Map(uid → [x, y]) } */
 export async function findCells({ setup, evalFn, lanes = 1, seed = 1, budgetMs = 30000, onStep = () => {}, stop = () => false }) {
-  const heroes = setup.teams[0].filter((u) => u.kind === 'hero').map((u) => u.uid);
+  const heroes = setup.teams[0].filter((u) => u.kind === 'hero').map((u) => u.uid), all = cellsFor(setup.mode);
   if (!heroes.length || !setup.teams[1].length) throw new Error('캐릭터와 상대가 필요합니다');
   // everyone on an explicit cell, so moving one character does not reshuffle the automatic places of the others
   const cellsOf = (s) => { const m = new Map(); for (const u of roster(s)) if (u.team === 0 && u.kind === 'hero' && !u.pet && heroes.includes(u.ref)) m.set(u.ref, [u.x, u.y]); return m; };
@@ -50,9 +51,9 @@ export async function findCells({ setup, evalFn, lanes = 1, seed = 1, budgetMs =
   const t0 = Date.now(), m0 = await evalFn(placed(setup, from), 60, seed); if (stop()) return null;
   if (!m0) throw new Error('팀 구성이 올바르지 않습니다');
   if (m0.win === 1) return { from, to: from, before: m0, after: m0, kind: null, full: true, tested: 0 };
-  const fights = heroes.length * plan.reduce((s, [n, keep]) => s + n * Math.min(keep, CELLS.length), 0) + 2 * last;
+  const fights = heroes.length * plan.reduce((s, [n, keep]) => s + n * Math.min(keep, all.length), 0) + 2 * last;
   const cut = Math.min(1, Math.max(0.35, budgetMs / Math.max(1, (((Date.now() - t0) / 60) * fights) / Math.max(1, lanes))));
-  const runs = (n) => Math.max(8, Math.round(n * cut)), total = heroes.length * plan.reduce((s, [n, keep]) => s + runs(n) * Math.min(keep, CELLS.length), 0) + 2 * runs(last);
+  const runs = (n) => Math.max(8, Math.round(n * cut)), total = heroes.length * plan.reduce((s, [n, keep]) => s + runs(n) * Math.min(keep, all.length), 0) + 2 * runs(last);
   let done = 0, sd = seed, tested = 0, cur = new Map(from);
 
   // a party can also start from the automatic formation, when that already does better
@@ -62,7 +63,7 @@ export async function findCells({ setup, evalFn, lanes = 1, seed = 1, budgetMs =
   }
   for (const uid of heroes) {
     const taken = new Set([...cur].filter(([id]) => id !== uid).map(([, c]) => key(c))), here = key(cur.get(uid)), got = new Map();
-    let list = CELLS.filter((c) => !taken.has(key(c)));
+    let list = all.filter((c) => !taken.has(key(c)));
     for (const [k, [n, keep]] of plan.entries()) {
       if (k) { // the leaders go on, and the cell it stands on always does
         const w = k === 1 ? 0.3 : 0.05, rank = [...list].sort((a, b) => score(got.get(key(b)), w) - score(got.get(key(a)), w));

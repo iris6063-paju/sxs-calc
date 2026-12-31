@@ -73,6 +73,7 @@ export function createStage2D(canvas, term) {
     const p = play; if (!p || !p.cur) return; const c = p.cur; p.cur = null;
     if (!c.sup && !c.n) term.line('  ⎿ 빗나감', '#8f8b80');
     else if (!c.sup) { const b = []; if (c.crit) b.push(`치명타 ${c.crit}`); if (c.block) b.push(`막기 ${c.block}`); if (c.miss) b.push(`빗나감 ${c.miss}`); term.line(`  ⎿ −${fmt(c.dmg)}${c.n > 1 ? ` (${c.n}타)` : ''}${b.length ? ' · ' + b.join(' · ') : ''}`, c.team ? '#ff9c8f' : '#9cc4ff'); }
+    if (c.ex) for (const [n, x] of Object.entries(c.ex)) term.line(`  ⎿ ${n} −${fmt(x.d)}${x.n > 1 ? ` (${x.n}회)` : ''}`, x.t ? '#ff9c8f' : '#9cc4ff');
     if (c.ctr) term.line(`  ↩ 반격 ${c.ctrN.size ? [...c.ctrN].join(', ') + ' ' : ''}−${fmt(c.ctr)}${c.ctrH > 1 ? ` (${c.ctrH}회)` : ''}`, c.team ? '#9cc4ff' : '#ff9c8f');
   }
   function doEvent(ev) {
@@ -87,6 +88,7 @@ export function createStage2D(canvas, term) {
         return ev.pull ? 0.1 : ev.leap ? 0.3 : 0.25;
       }
       case 'cast': {
+        if (ev.x) { const u = units[ev.u], tg = ev.tg.map((i) => units[i]).filter((t) => t && !t.hidden); if (!tg.length) return 0.02; popLabel(ev.n, (EL[ev.el] || EL.none).c, tg[0]); const X = ctxOf(tg[0], tg, ev), [act, o] = recipeFor(ev, false); ACT[act](X, o); return p.burst > 10 ? 0.05 : 0.12; } // 열상 · 격돌, on the unit that takes it
         flushCast(); const u = units[ev.u], tg = ev.tg.map((i) => units[i]).filter((t) => t && !t.hidden), first = tg[0] || null, col = (EL[ev.el] || EL.none).c;
         popLabel(ev.n, col, u); p.cur = { dmg: 0, n: 0, crit: 0, block: 0, miss: 0, team: u.m.team, sup: ev.sup, el: ev.el, src: ev.u, ctr: 0, ctrH: 0, ctrN: new Set() };
         term.line(`R${p.round} ${uname(u.m)} ▸ ${ev.n}${first ? ' → ' + uname(first.m) + (tg.length > 1 ? ` 외 ${tg.length - 1}` : '') : ''}`, '#e8e4d8');
@@ -99,7 +101,7 @@ export function createStage2D(canvas, term) {
         return wind ? wind + (ev.sup ? 0.36 : HITT[act] || 0.18) : Math.min(0.42, w);
       }
       case 'hit': {
-        const t = units[ev.t], a = units[ev.a], c0 = p.cur, back = c0 && a && a.m.team !== c0.team, c = back ? null : c0; t.hp = ev.hp; t.sh = ev.sh;
+        const t = units[ev.t], a = units[ev.a], c0 = p.cur, back = c0 && a && !ev.x && a.m.team !== c0.team, c = back || ev.x ? null : c0; if (ev.x && c0 && a) { const q = (c0.ex = c0.ex || {})[ev.x] || (c0.ex[ev.x] = { n: 0, d: 0, t: a.m.team }); q.n++; q.d += ev.d; } else if (ev.x && a) term.line(`  ⎿ ${ev.x} −${fmt(ev.d)}`, a.m.team ? '#ff9c8f' : '#9cc4ff'); t.hp = ev.hp; t.sh = ev.sh;
         if (ev.k === 3) { popNum('빗나감', '#e8edf2', t, { small: 1, rim: '#4a5058' }); if (c) c.miss++; } else if (ev.k === 5) { popNum('면역', '#a9ecff', t, { small: 1, rim: '#1d4a66' }); if (c) c.miss++; }
         else {
           t.lastHit = animT; t.bigHit = ev.d > t.m.hpMax * 0.12; if (ev.d > 0) { t.hit = 1; t.hx = a && a !== t ? Math.sign(t.x - a.x) || t.face * -1 : -t.face; if (back || (t.an.st !== 'attack' && t.an.st !== 'skill')) setAnim(t, 'hit'); }
@@ -123,6 +125,7 @@ export function createStage2D(canvas, term) {
         const u = units[ev.u]; if (u.m.sum) { u.alive = false; u.hidden = true; kit.puffs(F, u.x, u.y - u.h * 0.4, 40, ['#fff', '#f2ecff', '#cfc6ff', '#5a4a80'], 9); term.line(`  ○ ${u.m.name} ${ev.fade ? '소멸' : '쓰러짐'}`, '#8f8b80'); return 0.14; }
         u.alive = false; u.fall = 0.001; u.sts.clear(); term.line(`  ✝ ${uname(u.m)} 쓰러짐`, '#8f8b80'); kit.impact(F, u.x, u.y - u.h * 0.5, 50 + u.w, PAL.gold, 0, 10); F.bump(u.sz > 1 ? 10 : 5); F.at(0.34, () => { kit.puffs(F, u.x, u.y, 32 + u.w * 0.6, ['#fff', '#f3ede6', '#cfc6bd', '#6a6058'], 10); kit.burstParts(F, u.x, u.y - u.h * 0.3, 10, PAL.gold, { sh: 'star', up: 60, s0: 4, s1: 8 }); }); return u.sz > 1 ? 0.5 : 0.24;
       }
+      case 'bar': { const t = units[ev.t]; if (t.hidden) return 0; popNum(`행동 ${Math.round(Math.abs(ev.v) * 100)}% ${ev.v > 0 ? '지연' : '앞당김'}`, ev.v > 0 ? '#ffe1a0' : '#c9f7a0', t, { small: 1, rim: ev.v > 0 ? '#7a3a08' : '#2c5a14' }); return 0.1; }
       case 'skip': popNum('행동 불가', '#a9dcff', units[ev.u], { small: 1, rim: '#23405e' }); return 0.24;
       case 'end': flushCast(); turnU = null; if (ev.w >= 0) for (const u of units) if (u.alive && !u.hidden && u.m.team === ev.w) u.cheer = 1; return 0.3;
       default: return 0;

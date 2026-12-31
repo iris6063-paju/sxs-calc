@@ -16,6 +16,17 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
   const kb = runs.reduce((a, { r }) => a + r.events.filter((e) => e.e === 'move' && e.kb).length, 0);
   ok(n > 0 && kb > 0, `Repelling Wind fires (${n}×) and knocks back (${kb}×)`);
 }
+// Gale Shield: when its shield breaks, Wind DMG and a knockback on the enemies next to it; Chaos Aura: 25% extra Wind
+// DMG with a 60% base chance to knock back (game data: skills 10870 and 10850)
+{
+  const runs = many([[hero({ skills: [], hp: b.hp * 20, def: b.def, charms: [{ id: 10513, rank: 6 }] })], [foe({ level: L + 10, cell: [10, 12] })]], 16);
+  const n = label(runs, '윈드 실드'), per = runs.map(({ r }) => r.events.filter((e) => e.e === 'cast' && e.n === '윈드 실드').length);
+  let hits = 0, kb = 0; for (const { r } of runs) { const i = r.events.findIndex((e) => e.e === 'cast' && e.n === '윈드 실드'); if (i < 0) continue; for (let j = i + 1; j < r.events.length && !['turn', 'end'].includes(r.events[j].e); j++) { const e = r.events[j]; if (e.e === 'hit' && e.a === 0 && e.el === 'wind') hits++; if (e.e === 'move' && e.kb) kb++; } }
+  ok(n > 0 && Math.max(...per) === 1 && hits > 0 && kb > 0, `Gale Shield bursts once when it breaks (${n} of 16 fights, ${hits} hits, ${kb} pushed)`);
+  const au = many([[hero({ skills: [{ id: 10008, rank: 6 }], atk: 1, charms: [{ id: 10512, rank: 6 }] })], [foe({ count: 1, cell: [10, 11] })]], 24);
+  const pushed = au.reduce((a, { r }) => a + r.events.filter((e) => e.e === 'move' && e.kb && e.u !== 0).length, 0);
+  ok(pushed > 0, `Chaos Aura knocks back (${pushed}×)`);
+}
 // Frost Guard (Archmage): a turn with no technique → Icebound DMG RES, a heal when the next turn starts
 {
   const runs = many([[hero({ skills: [], charms: [{ id: 10605, rank: 6 }] })], [foe({ level: L + 5 })]]);

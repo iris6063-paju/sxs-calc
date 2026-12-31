@@ -260,6 +260,7 @@ const OV = {
 };
 
 const secRe = /<section class="panel" id="cls-([^"]+)"[\s\S]*?(?=<section class="panel" id="cls-|<\/body>)/g;
+const EFF_PER_HIT = new Set([10056, 10091, 10110, 10114, 10116]);
 const SKILLS = [];
 let sm;
 const rChecks = [];
@@ -325,6 +326,8 @@ while ((sm = secRe.exec(skillsHtml))) {
     { const g = DUELSK.get(id); if (g && g.ec && g.ec.target === 'FriendPlayerAndNpc') s.pc = 1; }
     // multi-hit on large targets: the game's hit configs (one hit per config that touches the body)
     if (s.multi && PARTS[id]) { s.parts = PARTS[id].map((p) => p.map(([x, f]) => [x, f + (FWD0[id] || 0)])); }
+    // the skill's status or knockback sits on each of its hits in the game data: rolled per hit, not once per cast
+    if (EFF_PER_HIT.has(id)) s.effH = 1;
     if (s.eff && !s.eff.length) delete s.eff;
     if (!s.kind) s.kind = s.c && s.tg ? 'dmg' : s.hv ? 'heal' : 'none';
     if (s.kind === 'heal' && !s.tg) s.tg = { t: 'allyLow', r: 7 };

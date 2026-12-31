@@ -319,7 +319,7 @@ function compileCharms(list, u) {
         case 'proc': ch.procs.push({ on: f[1], p: f[2], el: f[3], ar: f[4], opt: f[5] || {}, coef, flat }); break;
         // a Charm's own Erosion (Shadow Erosion, Cursed Armor's, Linked Misfortune's extra one) ticks with that Charm's
         // coefficient and fixed part at its rank (game data: statuses 24222 / 24486 / 24472 → skills 11360 / 12650 / 12540)
-        case 'inflict': ch.inflicts.push({ p: f[1], e: f[2].k === 'dot' ? { ...f[2], coef, flat, sid: c.id, nm: c.ko || c.en } : f[2], cond: f[3] }); break;
+        case 'inflict': ch.inflicts.push({ p: f[1], e: f[2].k === 'dot' || f[2].k === 'lacer' ? { ...f[2], coef, flat, sid: c.id, nm: c.ko || c.en } : f[2], cond: f[3] }); break;
         case 'react': ch[f[1]].push({ p: f[2], el: f[3], by: f[4], range: f[5], coef, flat, name: c.ko || c.en }); break;
         case 'reactInflict': ch[f[1]].push({ p: f[2].p == null ? 1 : f[2].p, range: 99, inflict: { ...f[2], p: 1, v: f[3] ? pct(f[3]) : f[2].v, ...(f[2].k === 'dot' ? { coef, flat, sid: c.id, nm: c.ko || c.en } : {}), ...(f[2].k === 'sigil' ? { f: fx('ST:FixedstatusDmgVulnerable') } : {}) } }); break;
         // the status parts' fixed numbers (game data lmult, level-scaled): DMG dealt / taken (× coefficient, like flat
@@ -328,6 +328,7 @@ function compileCharms(list, u) {
         case 'dmgUp': ch.dmgUp.push([f[1], pct(f[2]), fx('ST:FixedStatusDmgAdd')]); break;
         case 'dmgRed': ch.dmgRed.push([f[1], pct(f[2]), fx('ST:FixedStatusDmgReduce')]); break;
         case 'shield': ch.shields.push({ when: f[1], by: f[2], v: pct(f[3]), t: f[4], opt: f[5] || {}, f: fx('ST:SkillFixedShield') }); break;
+        case 'galeBurst': ch.galeBurst = { r: f[1], kb: f[2], coef, flat }; break;
         case 'soulProt': ch.soulProt = 1; ch.soulProtF = fx('ST:SkillFixedShield'); break;
         case 'soulfire': ch.soulfire = pct(f[1]); ch.soulfireF = fx('ST:FixedStatusDmgReduce'); break;
         case 'undying': ch.undying = { indom: f[1], healPct, healFlat }; break;
@@ -607,7 +608,12 @@ function kitGeo(s, co = 0) {
 }
 /** where a unit may be placed before the fight (inside the drawn board): x columns, y rows per team */
 export const CELL_BOX = { x: [4, 16], y: [[3, 9], [11, 17]] };
-const okCell = (c, ti) => Array.isArray(c) && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= CELL_BOX.x[0] && c[0] <= CELL_BOX.x[1] && c[1] >= CELL_BOX.y[ti][0] && c[1] <= CELL_BOX.y[ti][1];
+/** PvP: the game's party screen has 5 columns × 4 rows per side, around the middle
+ *  column with one empty row between the sides (purrwikimania.com, Team Challenge: columns 9–13, rows 7–10 / 12–15) */
+export const PVP_BOX = { x: [8, 12], y: [[6, 9], [11, 14]] };
+export const cellBox = (mode) => (mode === 'pvp' ? PVP_BOX : CELL_BOX);
+/** may a unit of team ti start on cell c in this mode? */
+export const okCell = (c, ti, mode) => { const b = cellBox(mode); return Array.isArray(c) && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= b.x[0] && c[0] <= b.x[1] && c[1] >= b.y[ti][0] && c[1] <= b.y[ti][1]; };
 /** setup: { mode:'pve'|'pvp', teams:[[def...],[def...]], roundCap, pvpBalance, mobCoef } — a def may carry cell:[x,y] */
 export function prepare(setup) {
   const opts = { mobCoef: setup.mobCoef, pvEst: setup.pvEst };
@@ -627,7 +633,7 @@ export function prepare(setup) {
     const onSide = (y) => (ti === 0 ? y <= 9 : y >= 11);
     const canPut = (u, x, y) => cellsAt(u, x, y).every(([cx, cy]) => cx >= 0 && cy >= 0 && cx < W && cy < H && onSide(cy) && !taken.has(cy * W + cx));
     const put = (u, x, y) => { u.x = x; u.y = y; for (const [cx, cy] of cellsAt(u, x, y)) taken.add(cy * W + cx); };
-    for (const u of list) if (okCell(u.cellReq, ti) && canPut(u, u.cellReq[0], u.cellReq[1])) { u.fixedCell = 1; put(u, u.cellReq[0], u.cellReq[1]); }
+    for (const u of list) if (okCell(u.cellReq, ti, setup.mode) && canPut(u, u.cellReq[0], u.cellReq[1])) { u.fixedCell = 1; put(u, u.cellReq[0], u.cellReq[1]); }
     const withReach = list.map((u) => ({ u, reach: Math.max(0, ...u.skills.filter((k) => k.s.kind === 'dmg').map((k) => skillReach(k.s))) || 1 }));
     withReach.sort((a, b) => a.reach - b.reach);
     for (const { u } of withReach) if (!u.fixedCell && u.sz > 1) {
@@ -753,7 +759,7 @@ export function simulate(P, seed, log) {
     ...t, hp: t.hpMax, alive: !t.out, st: [], turnNo: 0, next: 0, pool: 0,
     cds: t.skills.map((k) => k.init), shield: 0, flip: t.team === 1, awoke: 0, elState: null, infN: 0, tideN: 0,
     mAtk: 1, aAtk: 0, mDef: 1, aDef: 0, mSpd: 1, aSpd: 0, bBlock: 0, bCrit: 0, bDmg: 0, red: 1, vuln: 0, cold: 0, riven: 0, sigil: 0, wet: 0, blind: 0, moveAdd: 0, dodgeB: 0, bAcc: 0, fAdd: 0, fRed: 0, sigilF: 0,
-    dmg: 0, taken: 0, healed: 0, kills: 0, lastAil: -9, ailStreak: 0,
+    dmg: 0, dLac: 0, dCol: 0, taken: 0, healed: 0, kills: 0, lastAil: -9, ailStreak: 0,
     casts: 0, eye: 0, stone: 0, marks: 0, lossAcc: 0, supTurn: -1, supN: 0, petStk: 0, undyingUsed: false, above50: true, voidUsed: false, energy: 0, enLost: 0, reactCast: -1,
   }));
   const B = { U, pvp: P.pvp, round: 1, pvpScale: 1, sumScale: 1, healScale: 1, gov: 1, castId: 0, over: false, winner: -1, now: 0, traps: [], trapN: 0, totem: false, cur: null, turnSeq: 0, elixir: [] };
@@ -774,6 +780,18 @@ export function simulate(P, seed, log) {
   const eDef = (u) => Math.max(0, (u.def * u.mDef + u.aDef) * (u.mp ? mettleF(u) : 1));
   const eSpd = (u) => Math.max(1, (u.spd * u.mSpd + u.aSpd) * (u.mp ? mettleF(u) : 1)); // Mettle of Trial: ATK, DEF and SPD
   const interval = (u) => 100000 / Math.sqrt(eSpd(u) * (u.spdS || 1));
+  /** the next turn is set when this one starts, from the SPD of that moment (game data: after the start-of-turn effects,
+   *  before the casts). A slow that runs out at the end of this turn has therefore still lengthened the wait, and an SPD
+   *  buff cast now counts from the next turn on */
+  function clock(u) { u.ivl = interval(u); u.next += u.ivl; B.timed = u; }
+  /** action delay (v > 0) / advance (v < 0), as a part of the unit's current interval; a unit can be delayed by at most
+   *  80% between two of its own turns */
+  function shiftTurn(t, v) {
+    if (v > 0) { v = Math.min(v, Math.max(0, 0.8 - (t.delayed || 0))); t.delayed = (t.delayed || 0) + v; }
+    if (Math.abs(v) < 1e-9) return;
+    t.next += v * (t.ivl || interval(t));
+    if (ev) ev.push({ e: 'bar', t: t.id, v });
+  }
   const free = (x, y) => x >= 0 && y >= 0 && x < W && y < H && occ[y * W + x] < 0;
   /* unit footprints: large monsters stand on 2×2 or 3×3 cells */
   const fits = (u, x, y) => { for (const [dx, dy] of fpOf(u)) { const cx = x + dx, cy = y + dy; if (cx < 0 || cy < 0 || cx >= W || cy >= H) return false; const o = occ[cy * W + cx]; if (o >= 0 && o !== u.id) return false; } return true; };
@@ -828,7 +846,8 @@ export function simulate(P, seed, log) {
   }
   const has = (u, k) => { for (const s of u.st) if (s.k === k) return s; return null; };
   /** replay log: status gained/refreshed (d = own turns left, n = stacks, b = buff, u = update of an existing one) */
-  const stEv = (t, s, upd) => { if (ev) ev.push({ e: 'st', t: t.id, k: s.k, on: 1, b: s.buff ? 1 : 0, d: s.exp < 1e8 ? s.exp - t.turnNo : 0, n: s.n || 0, u: upd ? 1 : 0 }); };
+  const stEv = (t, s, upd) => { if (ev) ev.push({ e: 'st', t: t.id, k: s.k, on: 1, b: s.buff ? 1 : 0, d: s.exp < 1e8 ? s.exp - t.turnNo : 0, n: s.k === 'lacer' ? lacN(t) : s.n || 0, u: upd ? 1 : 0 }); };
+  const lacN = (t) => t.st.reduce((n, x) => n + (x.k === 'lacer' ? x.n : 0), 0);
   /** a unique status (the game's ActionBehOfSameStatus Immediate: "해당 효과는 유일합니다") replaces the same status on the
    *  holder whoever cast it; the same status = the same skill (sid) when known, else the same kind. Different skills'
    *  statuses of one kind (Magic Armor and Sanctified Soul, both DMG reduction) stand side by side. */
@@ -842,6 +861,7 @@ export function simulate(P, seed, log) {
   function removeStatus(u, i) {
     const s = u.st[i]; u.st.splice(i, 1);
     if (s.k === 'hpUp') dropHpUp(u, s);
+    if (s.k === 'lacer') { const l = has(u, 'lacer'); if (l) { stEv(u, l, true); return; } }
     if (ev) ev.push({ e: 'st', t: u.id, k: s.k, on: 0 });
   }
   function kill(t, by) {
@@ -922,14 +942,14 @@ export function simulate(P, seed, log) {
     // Oath of Vigil: the guardian takes half of the DMG, reduced by its own share (+1% per 1% more DEF than the guarded)
     if (t.vigilBy != null && !o.vigil) { const g = U[t.vigilBy]; if (g && g.alive && g !== t) { const half = Math.floor(d * 0.5), red = Math.min(0.95, g.ch.vigil + Math.max(0, eDef(g) / Math.max(1, eDef(t)) - 1)); d -= half; applyDamage(a, g, Math.max(1, Math.floor(half * (1 - red))), { ...o, vigil: 1 }); if (!t.alive || B.over) return 0; } }
     const hadShield = t.shield > 0;
-    let hpDmg = d;
+    let hpDmg = d, gale = null;
     if (t.shield > 0) {
       const mul = o.doom ? 2 : 1;
       let left = d * mul;
       for (let i = 0; i < t.st.length && left > 0; i++) {
         const s = t.st[i]; if (s.k !== 'shield') continue;
         const use = Math.min(s.v, left); s.v -= use; left -= use;
-        if (s.v <= 0) { t.st.splice(i, 1); i--; }
+        if (s.v <= 0) { if (s.gale) gale = s; t.st.splice(i, 1); i--; }
       }
       recalc(t);
       hpDmg = Math.floor(left / mul);
@@ -943,7 +963,8 @@ export function simulate(P, seed, log) {
     // leaves 1 HP and grants Power Unsealed
     else if (hpDmg >= t.hp && !t.gaSaved && has(t, 'ga')) { t.gaSaved = true; ga = true; hpDmg = t.hp - 1; }
     t.hp -= hpDmg; a.dmg += hpDmg; t.taken += hpDmg;
-    if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d, k: o.kind || 0, hp: t.hp, sh: t.shield, el: o.el });
+    if (o.x) a[o.x === '열상' ? 'dLac' : 'dCol'] += hpDmg;
+    if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d, k: o.kind || 0, hp: t.hp, sh: t.shield, el: o.el, ...(o.x ? { x: o.x } : {}) });
     // lifesteal: the PvP rate is in o.ls, the governor already in the DMG; Screaming Blade's fixed part (o.lsF, per hit)
     if ((o.ls || o.lsF) && hpDmg > 0) heal(a, a, hpDmg * (o.ls || 0) + (o.lsF || 0));
     // Decoy Clone: the HP it loses, the linked unit loses too (True DMG; shields still take it)
@@ -952,6 +973,7 @@ export function simulate(P, seed, log) {
     if (ga) { pvLabel(t, '수호천사'); gaEnd(t); }
     // Shadow Form: DMG dealt up, and "combat skill cooldowns reduced by 2 turns"
     if (shadow) { t.shadowF = 1; pvLabel(t, '섀도우 형태'); addStatus(t, { k: 'dmgUp', v: t.ch.shadowVeng, f: t.ch.shadowVengF || 0, exp: t.turnNo + 1, buff: true, nd: 1, shadow: 1 }); if (t.cds) for (let i = 0; i < t.cds.length; i++) t.cds[i] = Math.max(0, t.cds[i] - 2); }
+    if (gale && !B.over) chGale(t);
     if (hadShield && t.shield <= 0 && t.ch && t.ch.ripple && !B.over) chRipple(t);
     if (hpDmg > 0 && t.ch && (t.ch.overload || t.ch.shadowstep)) chLossStacks(t, hpDmg);
     if (hpDmg > 0 && B.elixir.length && t.hp < t.hpMax * 0.5 && t.hp + hpDmg >= t.hpMax * 0.5) chElixir(t);
@@ -1071,7 +1093,11 @@ export function simulate(P, seed, log) {
       const list = p.ar ? U.filter((f) => f.alive && f.team !== a.team && dU(f, tx, ty) <= p.ar) : t.alive ? [t] : [];
       for (const f of list) { hit(a, f, p.coef, p.flat, p.el, { noProc: 1, noReact: 1 }); if (p.opt.eff && f.alive) for (const e of p.opt.eff) tryStatus(a, f, e); }
     }
-    if (t.alive) for (const i of c.inflicts) if ((!i.cond || i.cond === el) && rnd() < i.p) tryStatus(a, t, { ...i.e, p: 1 });
+    if (t.alive) for (const i of c.inflicts) {
+      if (i.cond && i.cond !== el) continue;
+      if (i.e.k === 'lacer') tryStatus(a, t, { ...i.e, p: i.p }); // a base chance: Effect Hit against Effect RES
+      else if (rnd() < i.p) tryStatus(a, t, { ...i.e, p: 1 });
+    }
     if (c.critHeal && kind === 1) heal(a, a, a.hpMax * c.critHeal.healPct + c.critHeal.healFlat, chR(a, 'critHeal'));
     if (c.mark && t.alive) { t.marks++; if (t.marks >= 10) { t.marks = 0; hit(a, t, c.mark.coef, c.mark.flat, 'phy', { noProc: 1, noReact: 1 }); } }
   }
@@ -1102,9 +1128,9 @@ export function simulate(P, seed, log) {
   /** one technique hit with all rolls */
   function hit(a, t, coef, flat, el, o) {
     if (!t.alive || B.over) return 0;
-    if (o.blind && rnd() < 0.5) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 3, hp: t.hp, sh: t.shield, el }); return 0; }
+    if (o.blind && rnd() < 0.5) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 3, hp: t.hp, sh: t.shield, el, ...(o.x ? { x: o.x } : {}) }); return 0; }
     const dg = t.dodge + t.dodgeB;
-    if (dg > 0 && rnd() < dg) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 3, hp: t.hp, sh: t.shield, el }); return 0; }
+    if (dg > 0 && rnd() < dg) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 3, hp: t.hp, sh: t.shield, el, ...(o.x ? { x: o.x } : {}) }); return 0; }
     const atk = eAtk(a); let def = eDef(t), boost = o.boost || 0, redX = 1;
     // fixed DMG dealt / taken (Charm statuses' FixedStatusDmgAdd − Reduce + Vulnerable): × coefficient over the
     // defender's PlayerSkill scale, outside the DEF term like flat Crit DMG, never below −90% of the hit
@@ -1127,7 +1153,7 @@ export function simulate(P, seed, log) {
     if (t.ch) for (const [m, v, f] of t.ch.dmgRed) { const k = redMode(m, a, t); redX *= 1 - Math.min(0.9, v * k); fx -= (f || 0) * k; }
     if (t.ch && t.ch.ownTurnRed && B.cur === t) fx -= t.ch.ownTurnRedF || 0;
     const em = elemMult(a, t, el);
-    if (em <= 0) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 5, hp: t.hp, sh: t.shield, el }); return 0; } // element immunity (비전)
+    if (em <= 0) { if (ev) ev.push({ e: 'hit', a: a.id, t: t.id, d: 0, k: 5, hp: t.hp, sh: t.shield, el, ...(o.x ? { x: o.x } : {}) }); return 0; } // element immunity (비전)
     // Damage(): (ATK × coefficient (or a custom value) ÷ (1 + the defender's PlayerSkillDmgReduceScale) + flat) × ATK/(ATK+DEF),
     // the flat Crit DMG / Block Efficiency parts over the same scaler, and all of it ÷ (1 + its ProSkillDmgReduceScale)
     // a monster's hits do not take the defender's skill-DMG reduction pair (the game's Damage(): attacker not a monster)
@@ -1152,7 +1178,7 @@ export function simulate(P, seed, log) {
     if (P.balance) d *= (t.kind === 'hero' ? B.pvpScale : t.sum ? B.sumScale : 1) * B.gov;
     d *= o.mult || 1;
     d = Math.max(1, Math.floor(d));
-    const dealt = applyDamage(a, t, d, { doom: o.doom, kind, el, ls: (o.ls || 0) + (o.noProc ? 0 : (a.lsAll || 0) * (P.pvp && a.lsPv ? a.lsPv : 1) + (a.sipN ? a.sipN * a.sipV : 0)),
+    const dealt = applyDamage(a, t, d, { doom: o.doom, kind, el, x: o.x, ls: (o.ls || 0) + (o.noProc ? 0 : (a.lsAll || 0) * (P.pvp && a.lsPv ? a.lsPv : 1) + (a.sipN ? a.sipN * a.sipV : 0)),
       lsF: !o.noProc && a.lsF ? (a.lsF * coef * (P.pvp && a.lsPv ? a.lsPv : 1)) / psdr / prosdr : 0 });
     if (!o.noProc && t.mp) mobPassiveStacks(t);
     // Element Shift (Yoldra): Fire technique DMG flips Frostchill → Blazing, Water technique DMG flips it back
@@ -1182,7 +1208,7 @@ export function simulate(P, seed, log) {
     let p = e.p == null ? 1 : e.p;
     // e.now: put on at the start of the holder's own turn, so it covers that turn only (Ghostly Seas' Ghost Anchor)
     if (k === 'taunt' && e.mob && t.kind !== 'hero') p = 1;
-    else if (p < 1 || CONTROL[k]) p *= (1 + a.effHit) / (1 + t.effRes);
+    else if (p < 1 || e.bp || CONTROL[k]) p *= (1 + a.effHit) / (1 + t.effRes); // bp: a "100% base chance" still rolls
     if (CONTROL[k]) {
       if (k === 'freeze' && t.wet) p *= 1.3;
       if (P.balance) p /= 3; // Beauty of Balance I: the caster's AbnormalDebuffRateScale −66.66%
@@ -1190,8 +1216,10 @@ export function simulate(P, seed, log) {
       if (k === 'freeze' && has(t, 'freeze')) return;
     }
     if (rnd() >= p) return;
-    if (k === 'delay') { t.next += v * interval(t); return; } // pushes the target's next action back
-    if (k === 'kb') { knockback(a, t, e.n || 1, e.side); return; } // forced move, rolled like a status
+    if (k === 'delay') { shiftTurn(t, e.v || 0); return; } // pushes the target's next action back
+    // forced move, rolled like a status. A character's (Fantomon's) knockback can end in a collision; of the monsters'
+    // only the Clockwork King's Holy Edict does (game data: move.blocked, `col`)
+    if (k === 'kb') { knockback(e.o || a, t, e.n || 1, { side: e.side, dir: e.dir, to: e.to, by: a.kind !== 'mob' || e.col ? a : null }); return; }
     const turns = e.now ? 0 : e.t || 1;
     if (CONTROL[k]) { t.ailStreak = t.turnNo - t.lastAil <= 1 ? t.ailStreak + 1 : 1; t.lastAil = t.turnNo; }
     if (k === 'cold' || k === 'riven') {
@@ -1218,7 +1246,13 @@ export function simulate(P, seed, log) {
     }
     if (k === 'freeze' && a.ch && a.ch.shatter) { addStatus(t, { k, v, exp: t.turnNo + turns, uniq: 1, cast: B.castId, src: a.id, shatter: 1 }); return; }
     if (k === 'taunt') { addStatus(t, { k, src: a.id, exp: t.turnNo + turns, uniq: 1 }); return; }
-    if (k === 'lacer') { addStatus(t, { k, src: a.id, coef: e.coef || 0, flat: e.flat || 0, exp: t.turnNo + turns, uniq: 1 }); return; }
+    // Laceration "can stack": every infliction stands on its own (sameBeh Paral, no refresh); the ones of one caster and
+    // source that end together are kept as one entry with a count
+    if (k === 'lacer') {
+      const ex = t.st.find((x) => x.k === 'lacer' && x.src === a.id && x.sid === e.sid && x.exp === t.turnNo + turns);
+      if (ex) { ex.n++; stEv(t, ex, true); } else addStatus(t, { k, src: a.id, sid: e.sid, coef: e.coef || 0, flat: e.flat || 0, n: 1, exp: t.turnNo + turns });
+      return;
+    }
     addStatus(t, { k, v, ...(e.f ? { f: e.f } : {}), exp: t.turnNo + turns, uniq: 1, cast: B.castId });
   }
   /** Erosion with game data (sid: the inflicting skill or Charm): one per caster and source; inflicting it again adds
@@ -1419,15 +1453,44 @@ export function simulate(P, seed, log) {
     }
     if (best) moveTo(u, best[0], best[1], 'dash');
   }
-  /** knockback: the target slides away from the attacker (or to a side) cell by cell until blocked; large units stand firm */
-  function knockback(a, t, n, side) {
-    if (!t.alive || (t.sz || 1) > 1 || has(t, 'freeze') || has(t, 'immob')) return;
-    let dx = t.x - a.x, dy = t.y - a.y, sx = 0, sy = 0;
-    if (Math.abs(dx) >= Math.abs(dy)) { sx = Math.sign(dx) || (t.team ? 1 : -1); } else sy = Math.sign(dy);
-    if (side) { const r = rnd() < 0.5 ? 1 : -1; [sx, sy] = [sy * r || 0, sx * r || 0]; if (!sx && !sy) sy = r; }
-    let x = t.x, y = t.y;
-    for (let i = 0; i < n; i++) { if (!free(x + sx, y + sy)) break; x += sx; y += sy; }
-    if (x !== t.x || y !== t.y) moveTo(t, x, y, 'kb');
+  /** never pushed or pulled: bosses, Hieromon and raid bosses (game data: MonsterType NormalBoss / HolyBeast / Dominator).
+   *  Elites do move, body and all */
+  const firm = (t) => t.kind === 'mob' && (t.ty === 2 || t.raid || t.kit || (t.sz || 1) > 2);
+  /** knockback from the point o ({ x, y }): the target slides cell by cell until something is in the way. As in the game's
+   *  data: along the longer axis, and not at all on an exact diagonal; to: toward o instead of away; side + dir: off the
+   *  path of a charge, to the side the target stands on. by: the caster, when the blocked push is a collision */
+  function knockback(o, t, n, { side, dir, to, by } = {}) {
+    if (!t.alive || firm(t) || has(t, 'freeze') || has(t, 'immob')) return;
+    const dx = t.x - o.x, dy = t.y - o.y; let sx = 0, sy = 0;
+    if (side) {
+      const d = DIRS[dir != null ? dir : Math.abs(dx) > Math.abs(dy) ? 1 : 0], px = d[0] ? 0 : 1, py = d[0] ? 1 : 0;
+      let r = Math.sign(dx * px + dy * py);
+      if (!r) { const p = fits(t, t.x + px, t.y + py), m = fits(t, t.x - px, t.y - py); r = p && m ? (rnd() < 0.5 ? 1 : -1) : m ? -1 : 1; }
+      sx = px * r; sy = py * r;
+    } else if (Math.abs(dx) !== Math.abs(dy)) {
+      if (Math.abs(dx) > Math.abs(dy)) sx = Math.sign(dx); else sy = Math.sign(dy);
+      if (to) { sx = -sx; sy = -sy; }
+    }
+    let x = t.x, y = t.y, k = 0;
+    if (sx || sy) for (; k < n && fits(t, x + sx, y + sy); k++) { x += sx; y += sy; }
+    const stop = (sx || sy) && k < n && by;
+    let foe = null;
+    if (stop) for (const [bx, by2] of fpOf(t)) { const cx = x + sx + bx, cy = y + sy + by2; if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue; const q = U[occ[cy * W + cx]]; if (q && q !== t && q.alive && q.team !== by.team) { foe = q; break; } }
+    if (x !== t.x || y !== t.y) moveTo(t, x, y, 'kb'); else lacerate(t); // a blocked push still counts for Laceration
+    if (stop) collide(by, t, foe);
+  }
+  /** collision (격돌, game data: skill 10100): a push stopped by a unit, an obstacle or the edge deals True DMG once, 10%
+   *  of the Max HP but at most 60% of the caster's ATK, to the pushed enemy and to the enemy it runs into. No crit, no
+   *  DEF; shields take it, and only the "final" reductions (90% and up: Indomitable, United We Stand) lower it */
+  function collide(a, t, foe) {
+    const hits = [t, foe].filter((f) => f && f.alive); if (!hits.length || B.over) return;
+    if (ev) ev.push({ e: 'cast', u: a.id, n: '격돌', el: 'phy', tg: hits.map((f) => f.id), ax: t.x, ay: t.y, sh: 'S', ar: 0, pet: 1, x: 1 });
+    for (const f of hits) {
+      if (!f.alive || B.over) continue;
+      let d = Math.min(0.1 * f.hpMax, 0.6 * eAtk(a));
+      for (const s of f.st) if (s.k === 'dmgRed' && s.v >= 0.9) d *= 1 - s.v;
+      applyDamage(a, f, Math.max(1, Math.floor(d)), { el: 'phy', kind: 4, x: '격돌' });
+    }
   }
   /** retreat: step up to n cells to the free cell farthest from the nearest enemy */
   function retreatMove(u, n) {
@@ -1438,13 +1501,14 @@ export function simulate(P, seed, log) {
     if (best) moveTo(u, best[0], best[1], 'retreat');
   }
   function pullTo(t, px, py) {
-    if (!t.alive || (t.sz || 1) > 1 || has(t, 'freeze') || has(t, 'immob')) return;
+    if (!t.alive || firm(t) || has(t, 'freeze') || has(t, 'immob')) return;
     for (const [dx, dy, d] of diaOf(t)) {
       if (d > 3) break;
       const x = px + dx, y = py + dy;
       if (dist(x, y, t.x, t.y) >= dist(px, py, t.x, t.y) && d > 0) continue;
-      if (free(x, y)) { occ[t.y * W + t.x] = -1; t.x = x; t.y = y; occ[y * W + x] = t.id; if (ev) ev.push({ e: 'move', u: t.id, x, y, pull: 1 }); moved(t); return; }
+      if (fits(t, x, y)) { if (x === t.x && y === t.y) break; setOcc(t, -1); t.x = x; t.y = y; setOcc(t, t.id); if (ev) ev.push({ e: 'move', u: t.id, x, y, pull: 1 }); moved(t); return; }
     }
+    lacerate(t); // a pull that moves nobody still counts for Laceration
   }
 
   /* ── boss kits from the game data: hit configs played one by one (tools/bosskits.mjs) ──
@@ -1519,7 +1583,7 @@ export function simulate(P, seed, log) {
       }
       if (!t.alive || B.over) return;
       if (h.st) for (const [k2, p, dur] of h.st) tryStatus(u, t, { k: k2, p, t: dur }, s);
-      if (h.kb && (h.mp == null || rnd() < h.mp)) knockback(h.mt ? { x: ax, y: ay } : u, t, h.kb);
+      if (h.kb && (h.mp == null || rnd() < h.mp)) knockback(h.mt ? { x: ax, y: ay } : u, t, h.kb, { by: u.kind !== 'mob' || h.col ? u : null });
       if (h.pull) pullTo(t, h.mt ? ax : u.x, h.mt ? ay : u.y);
     };
     const doneG = new Set();
@@ -1573,7 +1637,18 @@ export function simulate(P, seed, log) {
     const hitN = new Map();
     const decay = (t) => { const i = hitN.get(t.id) || 0; hitN.set(t.id, i + 1); return s.rep && i >= s.rep.from ? Math.pow(1 - s.rep.d, i - s.rep.from + 1) : 1; };
     const one = (t, coef, flat, mult) => { o.mult = mult || 1; if (s.big && t.big) o.mult *= 1 + s.big; if (sp.k === 'lucky' && rnd() < sp.p) o.mult *= sp.m; if (sp.k === 'execute') o.mult *= 1 + Math.min(sp.max, Math.floor((1 - t.hp / t.hpMax) / 0.05) * sp.step); const d = hit(u, t, coef, flat, s.el, o); dealt += d; return d; };
-    const afterHit = (t) => { if (s.eff && t.alive) for (const e of s.eff) tryStatus(u, t, e.k === 'lacer' ? { ...e, coef: n.tc, flat: n.tf } : e.k === 'dot' && n.dc != null ? { ...e, coef: n.dc, flat: n.df, sid: s.id, nm: s.ko } : e, s); if (s.dispelBuff && t.alive) { const bi = t.st.map((x, i) => (x.buff && !x.nd ? i : -1)).filter((i) => i >= 0); if (bi.length) { removeStatus(t, bi[Math.floor(rnd() * bi.length)]); recalc(t); } } };
+    const rollEff = (t) => {
+      if (s.eff) for (const e of s.eff) {
+        if (!t.alive || B.over) return;
+        tryStatus(u, t, e.k === 'lacer' ? { ...e, coef: n.tc, flat: n.tf, sid: s.id } : e.k === 'dot' && n.dc != null ? { ...e, coef: n.dc, flat: n.df, sid: s.id, nm: s.ko }
+          // knockback toward the aimed cell (Storm Rhapsody), toward the caster (Raging Maelstrom), or off the path
+          : e.k === 'kb' ? { ...e, o: e.to === 'a' ? { x: pl.ax, y: pl.ay } : null, dir: pl.dir } : e, s);
+      }
+    };
+    // effH: the game rolls the skill's status or knockback on every hit, not once per cast (game data: each hit has it)
+    const pushes = s.effH && s.eff.some((e) => e.k === 'kb');
+    const covered = (t) => (s.tg.t === 'F' ? inShape(s.tg, u.x, u.y, pl.dir, t, u) : inAim(s.tg, pl.ax, pl.ay, t)) > 0;
+    const afterHit = (t) => { if (!s.effH) rollEff(t); if (s.dispelBuff && t.alive) { const bi = t.st.map((x, i) => (x.buff && !x.nd ? i : -1)).filter((i) => i >= 0); if (bi.length) { removeStatus(t, bi[Math.floor(rnd() * bi.length)]); recalc(t); } } };
     if (sp.k === 'shieldBurst') {
       let sh = 0; for (let i = u.st.length - 1; i >= 0; i--) if (u.st[i].k === 'shield') { sh += u.st[i].v; u.st.splice(i, 1); } recalc(u);
       o.base = sh * n.coef;
@@ -1616,7 +1691,11 @@ export function simulate(P, seed, log) {
       const total = (s.hits || 1) + (s.h2 || 0);
       for (let h = 0; h < total && !B.over; h++) {
         const second = h >= (s.hits || 1);
-        for (const t of targets) for (let r = 0; r < reps(t) && t.alive && !B.over; r++) { if (ce && r) ce.mh = (ce.mh || 0) + 1; one(t, second ? n.coef2 : n.coef, second ? n.flat2 : n.flat, decay(t)); }
+        for (const t of targets) {
+          if (pushes && h && t.alive && !covered(t)) continue; // knocked out of the area by an earlier hit
+          for (let r = 0; r < reps(t) && t.alive && !B.over; r++) { if (ce && r) ce.mh = (ce.mh || 0) + 1; one(t, second ? n.coef2 : n.coef, second ? n.flat2 : n.flat, decay(t)); }
+          if (s.effH && t.alive && !B.over) rollEff(t);
+        }
       }
       for (const t of targets) afterHit(t);
       if (sp.k === 'chain' || sp.k === 'bounce') {
@@ -1693,7 +1772,7 @@ export function simulate(P, seed, log) {
     p.out = false; p.alive = true; p.hp = p.hpMax; p.x = cell[0]; p.y = cell[1]; occ[p.y * W + p.x] = p.id;
     o.energy = 0; o.enLost = 0; p.spawnT = p.turnNo; p.st = []; recalc(p);
     // not a SummonImmediateRound summon (game data immediate: false): its first turn comes one interval later
-    p.next = B.now + interval(p);
+    p.ivl = interval(p); p.next = B.now + p.ivl;
     // "cooldown resets upon materialization" / once-per-materialization skills start ready again
     p.cds = p.skills.map((k) => (k.s.zi ? 0 : k.init));
     if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y });
@@ -1722,7 +1801,7 @@ export function simulate(P, seed, log) {
     p.st = []; p.shield = 0; recalc(p); p.turnNo = 0; p.life = sm.life; p.spawnAt = B.now; p.flip = o.flip;
     p.cds = p.skills.map((k) => k.init);
     // SummonImmediateRound: it acts right after the caster's turn, then on its own SPD clock
-    p.next = sm.imm ? B.now + 1e-6 * (1 + p.slot) : B.now + interval(p);
+    p.ivl = interval(p); p.next = B.now + (sm.imm ? 1e-6 * (1 + p.slot) : p.ivl);
     if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y, sum: 1, hp: p.hpMax, owner: o.id });
     if (sm.stealth) addStatus(p, { k: 'stealth', exp: 1e9, buff: true, nd: 1 });
     const oc = o.ch;
@@ -1925,7 +2004,7 @@ export function simulate(P, seed, log) {
     const t = al[Math.floor(rnd() * al.length)];
     B.castId++; u.casts++;
     if (ev) ev.push({ e: 'cast', u: u.id, i: k.s.id || k.s.en, n: k.s.ko || k.s.en, el: 'none', tg: [t.id], ax: t.x, ay: t.y, sh: 'B', sup: 1 });
-    t.next -= k.n.v * interval(t);
+    shiftTurn(t, -k.n.v);
     return true;
   }
   /** Frenzy Totem's Fighting Spirit: other allies (not summons) within its range have +12% ATK */
@@ -2003,11 +2082,20 @@ export function simulate(P, seed, log) {
     if (!u.alive) return;
     for (const t of B.traps) if (t.burn && t.team !== u.team && fpOf(u).some(([dx, dy]) => u.x + dx === t.x && u.y + dy === t.y)) { burnHit(t, u); if (!u.alive || B.over) return; }
   }
+  /** Laceration: each stack strikes once per walk, skill movement, knockback or pull of its holder */
+  function lacerate(u) {
+    if (!u.alive || B.over || !u.st.length) return;
+    for (const s of u.st.filter((x) => x.k === 'lacer')) {
+      const a = U[s.src]; if (!a) continue;
+      if (ev) ev.push({ e: 'cast', u: a.id, n: '열상', el: 'wind', tg: [u.id], ax: u.x, ay: u.y, sh: 'S', ar: 0, pet: 1, x: 1 });
+      for (let i = s.n; i > 0 && u.alive && !B.over; i--) hit(a, u, s.coef, s.flat, 'wind', { noProc: 1, noReact: 1, x: '열상' });
+      if (!u.alive || B.over) return;
+    }
+  }
   /** after any move: Laceration strikes the mover, then a burning cell under it */
   function moved(u, from, leap) {
     if (u.alive && !B.over && from && leap !== 'kb') chMoved(u, from);
-    const lc = u.alive && u.st.length ? has(u, 'lacer') : null;
-    if (lc && U[lc.src] && !B.over) { if (ev) ev.push({ e: 'cast', u: lc.src, n: '열상', el: 'wind', tg: [u.id], ax: u.x, ay: u.y, sh: 'S', ar: 0, pet: 1 }); hit(U[lc.src], u, lc.coef, lc.flat, 'wind', { noProc: 1, noReact: 1 }); }
+    lacerate(u);
     if (B.traps.length && u.alive && !B.over) burnCheck(u);
   }
   /* ── charm hooks (2026-11-21) ── */
@@ -2016,6 +2104,12 @@ export function simulate(P, seed, log) {
   /** burning ground on cells (Flaming Path, Raging Wildfire): the same ground as Meteoric Flames, the charm's numbers */
   function burnCells(u, cells, coef, flat, life, sk) {
     for (const [x, y] of cells) layBurn(u, x, y, coef, flat, life, sk);
+  }
+  /** Gale Shield: when its shield breaks, Wind DMG and a knockback (100% base chance) on the enemies around */
+  function chGale(t) {
+    const c = t.ch && t.ch.galeBurst; if (!c || !t.alive) return;
+    pvLabel(t, '윈드 실드');
+    for (const f of foesOf(t).filter((x) => inShape({ t: 'Q', r: c.r }, t.x, t.y, 0, x) > 0)) { hit(t, f, c.coef, c.flat, 'wind', { noProc: 1, noReact: 1 }); if (B.over || !t.alive) return; if (f.alive) tryStatus(t, f, { k: 'kb', n: c.kb, p: 1, bp: 1 }); }
   }
   function chRipple(t) {
     const c = t.ch.ripple; pvLabel(t, '웨이브 임팩트');
@@ -2104,7 +2198,7 @@ export function simulate(P, seed, log) {
       if (!u.alive || B.over) return;
       if (!g.alive || g.team === u.team || !g.ch || !g.ch.repel) continue;
       const r = g.ch.repel, was = dU(g, from[0], from[1]), now = dUU(g, u);
-      if (was > r.r && now <= r.r && rnd() < r.p) { pvLabel(g, '저항의 바람'); hit(g, u, r.coef, r.flat, r.el, { noProc: 1, noReact: 1 }); if (u.alive) knockback(g, u, r.kb); }
+      if (was > r.r && now <= r.r && rnd() < r.p) { pvLabel(g, '저항의 바람'); hit(g, u, r.coef, r.flat, r.el, { noProc: 1, noReact: 1 }); if (u.alive) tryStatus(g, u, { k: 'kb', n: r.kb, p: 1, bp: 1 }); }
     }
   }
   /** Wind's Shadow: every 3rd Wind technique hit has a 30% chance of one more, with a 50% chance of a 20% action delay */
@@ -2185,7 +2279,7 @@ export function simulate(P, seed, log) {
       const base = { exp: t.turnNo + T, buff: true, uniq: 1, src: u.id, sid: s.id };
       switch (b.st) {
         case 'blockUp': case 'critUp': case 'dmgUp': case 'dmgRed': addStatus(t, { ...base, k: b.st, v: n.bv }); break;
-        case 'atkUp': addStatus(t, { ...base, k: 'atkUp', v: u.atk * n.bv + (n.bflat || 0) * STAT_BASE }); if (b.adv && t !== u && rnd() < b.adv) t.next -= 0.2 * interval(t); break;
+        case 'atkUp': addStatus(t, { ...base, k: 'atkUp', v: u.atk * n.bv + (n.bflat || 0) * STAT_BASE }); if (b.adv && rnd() < b.adv) shiftTurn(t, -0.2); break; // the caster is one of the characters it reaches
         case 'spdUp': addStatus(t, { ...base, k: 'spdUp', v: u.spd * n.bv + (n.bflat || 0) * STAT_BASE, move: b.move || 0 }); break;
         case 'hpUp': { const add = Math.floor(u.hpMax * n.bv + (n.bflat || 0) * STAT_BASE); const pct = t.hp / t.hpMax; addStatus(t, { ...base, k: 'hpUp', v: add }); t.hpMax += add; t.hp = Math.round(t.hpMax * pct); if (pct < 0.3) heal(u, t, t.hpMax * 0.05, skR(s)); break; } // the 5% heal: childPvp ×0.5 in PvP
         case 'nextAcc': addStatus(t, { ...base, k: 'nextAcc', v: n.bv, dmg: b.dmg }); break;
@@ -2322,7 +2416,7 @@ export function simulate(P, seed, log) {
     if (best) moveTo(u, best[0], best[1]);
   }
   function takeTurn(u) {
-    u.turnNo++;
+    u.turnNo++; u.delayed = 0;
     if (ev) ev.push({ e: 'turn', u: u.id, r: B.round });
     // statuses that last "until the start of the caster's next turn" (Momentum Backlash)
     for (let i = u.st.length - 1; i >= 0; i--) if (u.st[i].until && u.turnNo >= u.st[i].until) { removeStatus(u, i); recalc(u); }
@@ -2368,6 +2462,7 @@ export function simulate(P, seed, log) {
     }
     // materialized Fantomon passive: Emerald Dew heals allies around it at its turn start
     if (u.alive && !B.over && u.regenAllies) for (const a of alliesOf(u)) if (a !== u && dist(a.x, a.y, u.x, u.y) <= u.regenAllies.r) heal(u, a, u.hpMax * u.regenAllies.pct);
+    if (u.alive && !B.over) clock(u);
     if (u.alive && !B.over) {
       const stunned = has(u, 'stun'), locked = stunned || has(u, 'freeze') || has(u, 'frenzy');
       if (!stunned) for (let i = 0; i < u.cds.length; i++) if (u.cds[i] > 0) u.cds[i]--;
@@ -2473,7 +2568,7 @@ export function simulate(P, seed, log) {
     }
     const c = u.ch, perm = { exp: 1e9, buff: true };
     if (c) {
-      for (const s of c.shields) if (s.when === 'pre') addShield(u, u, (s.by === 'hp' ? u.hpMax : u.def) * s.v + (s.f || 0), s.t, pvOf(s.pv));
+      for (const s of c.shields) if (s.when === 'pre') { addShield(u, u, (s.by === 'hp' ? u.hpMax : u.def) * s.v + (s.f || 0), s.t, pvOf(s.pv)); if (c.galeBurst && s.by === 'hp') { const g = u.st[u.st.length - 1]; if (g && g.k === 'shield') g.gale = 1; } }
       if (c.soulProt) { const h = Math.floor(u.hp * 0.5); u.hp -= h; addStatus(u, { ...perm, k: 'shield', v: h + Math.floor(c.soulProtF || 0), src: u.id }); }
       if (c.soulfire) { u.hp = Math.max(1, Math.ceil(u.hp * 0.5)); addStatus(u, { ...perm, k: 'dmgRed', v: c.soulfire, f: c.soulfireF || 0 }); }
       if (c.rapid) for (let i = 0; i < u.cds.length; i++) if (u.cds[i] > 0) u.cds[i]--;
@@ -2502,16 +2597,16 @@ export function simulate(P, seed, log) {
     u.pool = 0;
   }
   /* ── main loop ── */
-  for (const u of U) u.next = interval(u) * (1 + rnd() * 1e-6);
+  for (const u of U) { u.ivl = interval(u); u.next = u.ivl * (1 + rnd() * 1e-6); }
   let acted = 0, roundSize = aliveCount[0] + aliveCount[1], guard = 0;
   let timeout = false;
   while (!B.over) {
     let u = null;
     for (const c of U) if (c.alive && (!u || c.next < u.next)) u = c;
     if (!u) break;
-    B.now = u.next;
+    B.now = u.next; B.timed = null;
     takeTurn(u);
-    if (u.alive) u.next += interval(u);
+    if (u.alive && B.timed !== u) clock(u); // fell at the start of the turn and came back
     if (B.over) break;
     if (!u.pet && ++acted >= roundSize) { acted = 0; B.round++; roundSize = aliveCount[0] + aliveCount[1]; setBalance(); if (B.round > P.roundCap) { timeout = true; break; } }
     if (++guard > 200000) { timeout = true; break; }
@@ -2527,14 +2622,14 @@ export function simulate(P, seed, log) {
     }
   }
   if (ev) ev.push({ e: 'end', w: B.winner, r: Math.min(B.round, P.roundCap), timeout });
-  return { winner: B.winner, rounds: Math.min(B.round, P.roundCap), timeout, units: U.map((u) => ({ dmg: u.dmg, taken: u.taken, healed: u.healed, kills: u.kills, alive: u.alive, hp: u.hp / u.hpMax })), events: ev };
+  return { winner: B.winner, rounds: Math.min(B.round, P.roundCap), timeout, units: U.map((u) => ({ dmg: u.dmg, lac: u.dLac, col: u.dCol, taken: u.taken, healed: u.healed, kills: u.kills, alive: u.alive, hp: u.hp / u.hpMax })), events: ev };
 }
 
 /** Monte Carlo over n seeded fights. */
 export function monteCarlo(setup, n, seed0 = 12345, onProgress) {
   const P = prepare(setup);
   const N = P.units.length;
-  const agg = { n: 0, wins: [0, 0], draws: 0, timeouts: 0, rounds: 0, hpLeft: [0, 0], alive: [0, 0], units: P.units.map((u) => ({ dmg: 0, taken: 0, healed: 0, kills: 0, alive: 0 })), samples: [] };
+  const agg = { n: 0, wins: [0, 0], draws: 0, timeouts: 0, rounds: 0, hpLeft: [0, 0], alive: [0, 0], units: P.units.map((u) => ({ dmg: 0, lac: 0, col: 0, taken: 0, healed: 0, kills: 0, alive: 0 })), samples: [] };
   const empty = [P.units.every((u) => u.team !== 0 || u.pet), P.units.every((u) => u.team !== 1 || u.pet)];
   if (empty[0] || empty[1] || !N) return { ...agg, invalid: true, meta: metaOf(P) };
   for (let i = 0; i < n; i++) {
@@ -2545,7 +2640,7 @@ export function monteCarlo(setup, n, seed0 = 12345, onProgress) {
     if (r.timeout) agg.timeouts++;
     agg.rounds += r.rounds;
     const cnt = [0, 0], hp = [0, 0], tot = [0, 0];
-    r.units.forEach((x, j) => { const a = agg.units[j], t = P.units[j].team; a.dmg += x.dmg; a.taken += x.taken; a.healed += x.healed; a.kills += x.kills; if (x.alive) a.alive++; if (P.units[j].pet) return; if (x.alive) cnt[t]++; hp[t] += x.hp; tot[t]++; });
+    r.units.forEach((x, j) => { const a = agg.units[j], t = P.units[j].team; a.dmg += x.dmg; a.lac += x.lac; a.col += x.col; a.taken += x.taken; a.healed += x.healed; a.kills += x.kills; if (x.alive) a.alive++; if (P.units[j].pet) return; if (x.alive) cnt[t]++; hp[t] += x.hp; tot[t]++; });
     for (const t of [0, 1]) { agg.alive[t] += cnt[t]; agg.hpLeft[t] += tot[t] ? hp[t] / tot[t] : 0; }
     if (agg.samples.length < 60) agg.samples.push([seed, r.winner, r.rounds]);
     if (onProgress && (i & 31) === 31) onProgress(agg);

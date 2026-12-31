@@ -38,9 +38,11 @@ export function moveAndSize(d, o) {
     if (o.tg && o.tg.t === 'S') o.tg.r = 1; // it lands next to the target and strikes from there
   }
   if ((m = /caster retreats (\d+) grids?/.exec(d)) || (m = /then retreats (\d+) grids?/.exec(d))) { o.retreat = { n: +m[1] }; const w = /If the target is within (\d+) grids? of the caster, the caster retreats/.exec(d); if (w) o.retreat.within = +w[1]; }
+  // action delay: the target's next turn comes later by a part of its interval (Whirling Veil: rolled after the last hit)
+  if ((m = /(\d+)% (?:base )?chance to delay (?:their|the targets?'s?) action by (\d+)%/.exec(d))) (o.eff = o.eff || []).push({ k: 'delay', v: +m[2] / 100, p: +m[1] / 100 });
   // knockback on the targets (a chance rolls Effect Hit vs Effect RES like a status)
-  const kb = /(?:(\d+)% (?:base )?chance to )?knocks? (?:them|it|the target|enemies) back(?: by)? (\d+) grids?( to either side)?/g;
-  while ((m = kb.exec(d))) (o.eff = o.eff || []).push({ k: 'kb', n: +m[2], p: m[1] ? +m[1] / 100 : 1, side: m[3] ? 1 : 0 });
+  const kb = /(?:(\d+)% (?:base )?chance to )?knocks? (?:them|it|the target|enemies) back(?: by)? (\d+) grids?( to either side)?(?: towards the (caster|target grid))?/g;
+  while ((m = kb.exec(d))) (o.eff = o.eff || []).push({ k: 'kb', n: +m[2], p: m[1] ? +m[1] / 100 : 1, side: m[3] ? 1 : 0, ...(m[4] ? { to: m[4] === 'caster' ? 'c' : 'a' } : {}) });
 }
 
 /** a monster skill from tools/mobskills.mjs (buffs, heals, shields, stances, ground effects, summons) as the mob's

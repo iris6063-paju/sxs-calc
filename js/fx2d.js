@@ -417,7 +417,7 @@ const KIT = {
   14228: A('hand', { P: PAL.chaos }), 14230: A('meteor', { n: 5, P: PAL.chaos }), 14231: A('smash', { area: 1, shake: 11, P: PAL.chaos }),
 };
 const MOB_FX = [
-  [/폭발/, 'blast', {}], [/작열/, 'burn', { P: PAL.fire }], [/열상/, 'slash', { P: PAL.wind }], [/유령 바다/, 'splash', {}], [/침식|룬$/, 'curse', { light: 1 }],
+  [/폭발/, 'blast', {}], [/작열/, 'burn', { P: PAL.fire }], [/열상/, 'slash', { P: PAL.wind }], [/격돌/, 'smash', { P: PAL.steel }], [/유령 바다/, 'splash', {}], [/침식|룬$/, 'curse', { light: 1 }],
   [/shield|방패|태세|웅크|가죽|피부|껍질|스탠스|보호|실드|수호|결계/i, 'shield', {}], [/heal|회복|치유|재생|축복|은총|활력|수분/i, 'heal', {}], [/summon|소환|분신|부화|병사/i, 'summon', { P: PAL.dark }], [/격노|고무|힘|각성|집중|강화|rage|awaken/i, 'buff', { P: PAL.blood, badge: 'fist' }],
   [/scythe|reap/i, 'scythe', {}], [/meteor|rock fall|earth's shake|flying mountain/i, 'meteor', { n: 3, P: PAL.earth, size: 24 }], [/thunder|lightning|electro|crackl|landmine|flashbang|zap/i, 'bolt', { P: PAL.light }], [/laser|cannon|flare|ray|beam|genesis|purge|breath of light|spotlight|gaze/i, 'beam', {}],
   [/bomb|grenade|missile|barrage|explo|erupt|hole|self-destruct|bombard|guidance/i, 'orb', { boom: 1, size: 12, sh: 'rock', arc: 90, n: 2 }], [/web|silk|entangle|thread/i, 'threads', { P: PAL.steel }], [/curse|hex|nightmare|life and death|eye|gloom|mire|침식|열상/i, 'curse', {}], [/tentacle|tendril|grip|grasp|hand|embrace/i, 'hand', {}],

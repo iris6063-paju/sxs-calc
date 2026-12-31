@@ -451,6 +451,7 @@ export function createStage(canvas, sharedTerm) {
       const bits = []; if (c.crit) bits.push(`치명타 ${c.crit}`); if (c.block) bits.push(`막기 ${c.block}`); if (c.miss) bits.push(`빗나감 ${c.miss}`);
       term.line(`  ⎿ −${fmt(c.dmg)}${c.n > 1 ? ` (${c.n}타)` : ''}${bits.length ? ' · ' + bits.join(' · ') : ''}`, c.team ? '#ff9c8f' : '#9cc4ff');
     }
+    if (c.ex) for (const [n, x] of Object.entries(c.ex)) term.line(`  ⎿ ${n} −${fmt(x.d)}${x.n > 1 ? ` (${x.n}회)` : ''}`, x.t ? '#ff9c8f' : '#9cc4ff');
     // counters / reflections this cast drew from the other side: their own line, not the caster's damage
     if (c.ctr) term.line(`  ↩ 반격 ${c.ctrN.size ? [...c.ctrN].join(', ') + ' ' : ''}−${fmt(c.ctr)}${c.ctrH > 1 ? ` (${c.ctrH}회)` : ''}`, c.team ? '#9cc4ff' : '#ff9c8f');
   }
@@ -470,6 +471,7 @@ export function createStage(canvas, sharedTerm) {
         return ev.pull ? 0.08 : 0.24;
       }
       case 'cast': {
+        if (ev.x) { const t = units[ev.tg[0]]; if (t) popLabel(ev.n, (EL[ev.el] || EL.none).c, new THREE.Vector3(t.g.position.x, t.h + 0.95, t.g.position.z)); return 0.08; } // 열상 · 격돌, on the unit that takes it
         flushCast(); const u = units[ev.u]; u.atk = 0;
         const col = (EL[ev.el] || EL.none).c;
         popLabel(ev.n, col, new THREE.Vector3(u.g.position.x, u.h + 0.95, u.g.position.z));
@@ -518,7 +520,8 @@ export function createStage(canvas, sharedTerm) {
       case 'hit': {
         const t = units[ev.t], c0 = p.cur;
         // a hit from the other side during a cast is a counter / reflection (as in the combat log)
-        const back = c0 && units[ev.a] && units[ev.a].m.team !== c0.team, c = back ? null : c0;
+        const back = c0 && units[ev.a] && !ev.x && units[ev.a].m.team !== c0.team, c = back || ev.x ? null : c0;
+        if (ev.x && units[ev.a]) { const tm = units[ev.a].m.team; if (c0) { const q = (c0.ex = c0.ex || {})[ev.x] || (c0.ex[ev.x] = { n: 0, d: 0, t: tm }); q.n++; q.d += ev.d; } else term.line(`  ⎿ ${ev.x} −${fmt(ev.d)}`, tm ? '#ff9c8f' : '#9cc4ff'); }
         t.hp = ev.hp; t.sh = ev.sh; drawBar(t);
         if (ev.k === 3) { popNum('빗나감', '#cfd3d8', head(t)); if (c) c.miss++; }
         else if (ev.k === 5) { popNum('면역', '#9fe7ff', head(t)); if (c) c.miss++; }
@@ -561,6 +564,7 @@ export function createStage(canvas, sharedTerm) {
         if (fxDesign(src) && src.m.team !== u.m.team) { const U = FXU[fxDesign(src)] || {}; if (U.finish != null) spawnFx(fxDesign(src), U.finish, head(u), 1.7, { dur: 0.6, flip: u.g.position.x < src.g.position.x }); }
         return 0.18;
       }
+      case 'bar': popNum(`행동 ${Math.round(Math.abs(ev.v) * 100)}% ${ev.v > 0 ? '지연' : '앞당김'}`, ev.v > 0 ? '#ffe1a0' : '#c9f7a0', head(units[ev.t])); return 0.08;
       case 'skip': { const u = units[ev.u]; popNum('행동 불가', '#9fd2ff', head(u)); return 0.2; }
       case 'end': { flushCast(); ring.visible = false; return 0.3; }
       default: return 0;

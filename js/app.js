@@ -1,6 +1,6 @@
 // UI: team builder (skills, charms, Fantomon), encounter presets, Monte Carlo runner and results.
 import { CLASSES, SKILLS, MAPS, RANKS } from './gamedata.js';
-import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, RANK_ORDER, floorPower, powerEst, powerGap, bossTaken } from './engine.js';
+import { SK, MOB, MAP, mapOf, floorFoes, CLS, heroBase, mobStats, stFrom, skillNumbers, roster, replay, monteCarlo, HERO_DEFAULTS, ALL_MOBS, CHARM, CHARMS, PET, PETS, ENC, MOB_PV, CELL_BOX, cellBox, okCell, W as GW, H as GH, rankGap, rankGroup, statBases, SUBRANKS, subOfLevel, charmFixed, STAT_FIX, FLAT_KEY, prepare, pvpGovernor, mobReal, mobSkillCoef, mobFxReal, mobPvOf, HERO_MAXLV, RANK_ORDER, floorPower, powerEst, powerGap, bossTaken } from './engine.js';
 import { findCells, score } from './findcell.js';
 import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
@@ -37,8 +37,8 @@ const SUBRANK_KO = (k) => {
   m = /^([A-Za-z]+)(\d)$/.exec(k); return m ? `${g[m[1]] || m[1]} ${R[+m[2] - 1]}` : k;
 };
 const SUBRANK_OPTS = `<option value="">미지정 (몹과 같은 랭크로 계산)</option>` + SUBRANKS.map((k) => `<option value="${k}">${SUBRANK_KO(k)}</option>`).join('');
-const EFF_KO = { abreak: '방어력 감소', weak: '약화', slow: '감속', stun: '스턴', freeze: '빙결', immob: '속박', taunt: '도발', frenzy: '광란', blind: '실명', cold: '냉기', wet: '습윤', dot: '침식', riven: '막기율 감소', sigil: '낙인', vuln: '취약', retrib: '응징(치명타율·명중 −8%)', randDebuff: '랜덤 디버프', kb: '넉백' };
-const effName = (e) => (e.k === 'kb' ? `넉백 ${e.n || 1}칸${e.side ? '(옆으로)' : ''}` : (e.k === 'dot' && e.el && e.el !== 'dark' ? (e.el === 'fire' ? '작열' : '지속 대미지') : EFF_KO[e.k] || e.k) + (e.v && ['abreak', 'weak', 'slow'].includes(e.k) ? ` ${e.v >= 0.3 ? 2 : 1}` : ''));
+const EFF_KO = { abreak: '방어력 감소', weak: '약화', slow: '감속', stun: '스턴', freeze: '빙결', immob: '속박', taunt: '도발', frenzy: '광란', blind: '실명', cold: '냉기', wet: '습윤', dot: '침식', riven: '막기율 감소', sigil: '낙인', vuln: '취약', retrib: '응징(치명타율·명중 −8%)', randDebuff: '랜덤 디버프', kb: '넉백', lacer: '열상', delay: '행동 지연' };
+const effName = (e) => (e.k === 'kb' ? `넉백 ${e.n || 1}칸${e.side ? '(옆으로)' : e.to === 'c' ? '(시전자 쪽으로)' : e.to === 'a' ? '(조준한 칸 쪽으로)' : ''}` : (e.k === 'dot' && e.el && e.el !== 'dark' ? (e.el === 'fire' ? '작열' : '지속 대미지') : EFF_KO[e.k] || e.k) + (e.v && ['abreak', 'weak', 'slow'].includes(e.k) ? ` ${e.v >= 0.3 ? 2 : 1}` : e.k === 'delay' ? ` ${Math.round(e.v * 100)}%` : ''));
 const MODE_KO = { fantasia: '환상계단', dungeon: '일일 던전', conquest: '길드 토벌 (길드 보스 460층)', crucible: '신수 시련', raid: '혼돈 침공 (혼돈의 폭군 레이드)' };
 
 /* ───────── official skill icons (optional, user-supplied): assets/skills/skill_<id>.webp|png ───────── */
@@ -289,6 +289,7 @@ function skillTags(s, n, order) {
     const b = s.buff;
     t.push(tag(b.to === 'self' ? '자신' : b.to === 'allies' ? `${b.r}칸 범위 · 아군` : '생명 비율 낮은 아군'));
     t.push(tag(`${BUFF_KO[b.st] || b.st}${n && n.bv ? ' +' + (n.bv * 100).toFixed(1) + '%' : ''}${b.t < 90 ? ' · ' + b.t + '턴' : ''}`));
+    if (b.adv) t.push(tag(`${Math.round(b.adv * 100)}% 행동 게이지 20% 앞당김(시전자 포함)`));
   }
   // cast timing: slot order + cooldown
   if (order != null) t.push(tag(s.pre ? `전투 시작 전 1회 · 이후 ${s.cd + 1}턴마다` : s.cd ? `${order}번째 · ${s.zi ? '1턴부터' : s.cd + 1 + '턴부터'} ${s.cd + 1}턴마다` : `${order}번째 · 매 턴`, 'time'));
@@ -309,7 +310,7 @@ function charmTags(c, rank, h) {
   const pc = (a) => (Array.isArray(a) ? (+a[q]).toFixed(1).replace(/\.0$/, '') + '%' : '');
   const fv = (k) => (h ? charmFixed(c.id, k, rank, h.sub, h.level) : 0), num = (v) => Math.round(v).toLocaleString('en-US');
   const pf = (k, sg = '+') => { const v = fv(k); return v >= 0.5 ? ` ${sg} ${num(v)}` : ''; };
-  const dmP = () => (c.c ? c.c[q] + '%' : '') + pf('SkillFixedAttack1'), dotP = () => (c.c ? ` · 턴마다 ${c.c[q]}%${pf('SkillFixedAttack1')}` : '');
+  const dmP = () => (c.c ? c.c[q] + '%' : '') + pf('SkillFixedAttack1'), dotP = () => (c.c ? ` · 턴마다 ${c.c[q]}%${pf('SkillFixedAttack1')}` : ''), lacP = () => (c.c ? ` · 이동할 때마다 ${EL.wind.ko} 대미지 ${dmP()}` : '');
   const hlP = () => { const v = (c.hv ? c.hv[q] + '%' : '') + pf('SkillFixedCure'); return v ? ' ' + v.trim() : ''; };
   const up = (k) => { const v = fv(k); return v >= 0.5 ? '+' + num(v) : '증가'; };
   const RED = 'ST:FixedStatusDmgReduce', ADD = 'ST:FixedStatusDmgAdd';
@@ -319,8 +320,9 @@ function charmTags(c, rank, h) {
       case 'flat': t.push(tag(`${FLAT_KO[f[1]]} ${up(FLAT_KEY[f[1]])}`)); break;
       case 'aff': t.push(tag(`${EL[f[1]].ko} 원소 친화력 ${up(f[1][0].toUpperCase() + f[1].slice(1) + 'DamageAdd')}`)); break;
       case 'harmony': t.push(tag(`장착 전투 스킬 원소 1종당 원소 마스터리 ${up('ST:ElementMaster')}`)); break;
-      case 'proc': t.push(tag(`${f[1] === 'crit' ? '치명타 시' : Math.round(f[2] * 100) + '% 확률'} 추가 ${EL[f[3]].ko} 대미지 ${dmP()}${f[4] ? ' · 주변 ' + f[4] + '칸' : ''}`)); break;
-      case 'inflict': t.push(tag(`${EL[f[3]] ? EL[f[3]].ko + ' 대미지 시 ' : ''}${Math.round(f[1] * 100)}% ${effName(f[2])}${f[2].k === 'dot' ? dotP() : ''}`)); break;
+      case 'proc': t.push(tag(`${f[1] === 'crit' ? '치명타 시' : Math.round(f[2] * 100) + '% 확률'} 추가 ${EL[f[3]].ko} 대미지 ${dmP()}${f[4] ? ' · 주변 ' + f[4] + '칸' : ''}${((f[5] && f[5].eff) || []).map((e) => ` · ${Math.round(e.p * 100)}% ${effName(e)}`).join('')}`)); break;
+      case 'galeBurst': t.push(tag(`실드가 깨지면 주변 ${f[1]}칸 바람 대미지 ${dmP()} · ${f[2]}칸 넉백`)); break;
+      case 'inflict': t.push(tag(`${EL[f[3]] ? EL[f[3]].ko + ' 대미지 시 ' : ''}${Math.round(f[1] * 100)}% ${effName(f[2])}${f[2].k === 'dot' ? dotP() : f[2].k === 'lacer' ? lacP() : ''}`)); break;
       case 'react': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시 ' + Math.round(f[2] * 100) + '%'} 반격 ${dmP()}${f[4] === 'def' ? '(방어력 기반)' : ''}`)); break;
       case 'reactInflict': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시'} 공격자에게 ${effName(f[2])}${f[2].k === 'dot' ? dotP() : ''}`)); break;
       case 'ls': t.push(tag(`생명 흡수 ${pc(f[1])}${pf('ST:FixedSuckHp')}`)); break;
@@ -887,7 +889,7 @@ function showResults(res) {
   const p = res.wins[0] / res.n, ci = 1.96 * Math.sqrt((p * (1 - p)) / res.n) * 100, col = pctColor(p), N = res.n;
   const len = Math.PI * 80, tA = res.meta.filter((m) => m.team === 0 && !m.pet).length, tB = res.meta.filter((m) => m.team === 1 && !m.pet).length;
   const rows = [], by = new Map(); let dmgA = 0;
-  res.meta.forEach((m, i) => { const key = m.team + '|' + (m.kind === 'mob' ? m.ref : m.sum ? `s${m.owner}:${m.name}` : m.id); let r = by.get(key); if (!r) { r = { team: m.team, name: (m.sum ? '✦ ' : m.pet ? '🐾 ' : '') + m.name, n: 0, dmg: 0, taken: 0, kills: 0, alive: 0 }; by.set(key, r); rows.push(r); } const a = res.units[i]; r.n++; r.dmg += a.dmg / N; r.taken += a.taken / N; r.kills += a.kills / N; r.alive += a.alive / N; if (m.team === 0) dmgA += a.dmg / N; });
+  res.meta.forEach((m, i) => { const key = m.team + '|' + (m.kind === 'mob' ? m.ref : m.sum ? `s${m.owner}:${m.name}` : m.id); let r = by.get(key); if (!r) { r = { team: m.team, name: (m.sum ? '✦ ' : m.pet ? '🐾 ' : '') + m.name, n: 0, dmg: 0, lac: 0, col: 0, taken: 0, kills: 0, alive: 0 }; by.set(key, r); rows.push(r); } const a = res.units[i]; r.n++; r.dmg += a.dmg / N; r.lac += a.lac / N; r.col += a.col / N; r.taken += a.taken / N; r.kills += a.kills / N; r.alive += a.alive / N; if (m.team === 0) dmgA += a.dmg / N; });
   const maxD = Math.max(1, ...rows.map((r) => r.dmg)), boss = bossTaken(res), clones = res.meta.some((m, i) => m.clone && m.team === 1 && res.units[i].taken > 0);
   const winTag = $('#winTag'); winTag.hidden = false; winTag.textContent = (p * 100).toFixed(1) + '%'; winTag.style.color = col; winTag.style.borderColor = col;
   $('#results').classList.remove('stale');
@@ -917,7 +919,7 @@ function showResults(res) {
     </div>
     <div class="card tbl-card">
       <div class="tblwrap"><table class="tbl"><thead><tr><th>유닛</th><th>평균 가한 대미지</th><th>받은 대미지</th><th>처치</th><th>생존율</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr class="${r.team ? 'b' : 'a'}"><td><span class="dot"></span>${esc(r.name)}${r.n > 1 ? ' ×' + r.n : ''}</td><td><span class="bar" style="width:${Math.round((r.dmg / maxD) * 90)}px"></span>${fmt(r.dmg)}</td><td>${fmt(r.taken)}</td><td>${r.kills.toFixed(2)}</td><td>${((r.alive / r.n) * 100).toFixed(0)}%</td></tr>`).join('')}
+        ${rows.map((r) => `<tr class="${r.team ? 'b' : 'a'}"><td><span class="dot"></span>${esc(r.name)}${r.n > 1 ? ' ×' + r.n : ''}</td><td><span class="bar" style="width:${Math.round((r.dmg / maxD) * 90)}px"></span>${fmt(r.dmg)}${r.lac >= 1 || r.col >= 1 ? `<small class="xd" title="가한 대미지에 들어 있는 몫입니다">${[r.lac >= 1 && `열상 ${fmt(r.lac)}`, r.col >= 1 && `격돌 ${fmt(r.col)}`].filter(Boolean).join(' · ')}</small>` : ''}</td><td>${fmt(r.taken)}</td><td>${r.kills.toFixed(2)}</td><td>${((r.alive / r.n) * 100).toFixed(0)}%</td></tr>`).join('')}
       </tbody></table></div>
     </div>`;
 }
@@ -969,21 +971,24 @@ function buildActs(r) {
   const acts = [], evToAct = new Int32Array(r.events.length + 1).fill(-1), M = r.meta;
   let a = null, started = false;
   const turnN = new Map();
-  const blank = () => ({ casts: [], dmg: 0, taken: 0, ctrs: [], heal: 0, crit: 0, block: 0, miss: 0, falls: [], move: 0, gains: [], spawn: -1, skip: 0, kbs: [], dash: 0, retreat: 0, pulls: 0, mh: 0 });
+  const blank = () => ({ casts: [], dmg: 0, taken: 0, ctrs: [], heal: 0, crit: 0, block: 0, miss: 0, falls: [], move: 0, gains: [], spawn: -1, skip: 0, kbs: [], dash: 0, retreat: 0, pulls: 0, mh: 0, xs: [], bars: [] });
+  // Laceration and collisions: extra hits with a line of their own, by whoever caused them
+  const extra = (a, e) => { let x = a.xs.find((q) => q.n === e.x && q.a === e.a); if (!x) a.xs.push((x = { n: e.x, a: e.a, c: 0, d: 0 })); x.c++; x.d += e.d; };
   r.events.forEach((e, i) => {
     // battle-start casts (before the first turn, highest SPD first): one "전투 전" line per caster
     if (!started && e.e === 'cast' && (!a || a.u !== e.u)) { a = { i, u: e.u, r: 0, pre: 1, ...blank() }; acts.push(a); }
     if (e.e === 'turn') { started = true; turnN.set(e.u, (turnN.get(e.u) || 0) + 1); a = { i, u: e.u, r: e.r, tn: turnN.get(e.u), ...blank() }; acts.push(a); }
     else if (a) {
       switch (e.e) {
-        case 'cast': a.casts.push(e); a.mh += e.mh || 0; break;
+        case 'cast': if (!e.x) { a.casts.push(e); a.mh += e.mh || 0; } break;
         case 'ctr': { const k = `${e.u}|${e.n}`; if (!a.ctrs.some((c) => c.k === k)) a.ctrs.push({ k, u: e.u, n: e.n }); break; }
-        case 'hit': if (e.k === 3 || e.k === 5) a.miss++; else if (M[e.a].team === M[a.u].team) { a.dmg += e.d; if (e.k === 1) a.crit++; if (e.k === 2) a.block++; } else a.taken += e.d; break;
+        case 'hit': if (e.x) { extra(a, e); if (M[e.a].team === M[a.u].team) a.dmg += e.d; } else if (e.k === 3 || e.k === 5) a.miss++; else if (M[e.a].team === M[a.u].team) { a.dmg += e.d; if (e.k === 1) a.crit++; if (e.k === 2) a.block++; } else a.taken += e.d; break;
         case 'heal': a.heal += e.v; break;
         case 'move': if (e.kb && e.u !== a.u) a.kbs.push(e.u); else if (e.pull && e.u !== a.u) a.pulls++; else if (e.u === a.u) { if (e.dash) a.dash = 1; else if (e.retreat) a.retreat = 1; else a.move++; } break;
         case 'die': a.falls.push(e.u); break;
         case 'spawn': a.spawn = e.u; break;
         case 'skip': a.skip = 1; break;
+        case 'bar': { const x = a.bars.find((q) => q.t === e.t && q.v * e.v > 0); if (x) x.v += e.v; else a.bars.push({ t: e.t, v: e.v }); break; }
         case 'st': if (e.on && !e.u && a.gains.length < 5) a.gains.push(e); break;
       }
     }
@@ -1007,6 +1012,8 @@ function actLine(a, nm, M) {
   if (a.crit || a.block || a.miss) sub.push([a.crit && `치명타 ${a.crit}`, a.block && `막기 ${a.block}`, a.miss && `빗나감 ${a.miss}`].filter(Boolean).join(' · '));
   if (a.heal) sub.push(`<span class="hl">치유 +${fmt(a.heal)}</span>`);
   if (a.taken) sub.push(`<span class="ctr">↩ 반격 ${a.ctrs.map((c) => `${esc(nm[c.u])}「${esc(c.n)}」`).join(', ')}${a.ctrs.length ? ' ' : ''}−${fmt(a.taken)}</span>`);
+  for (const x of a.xs) sub.push(`<span class="xd">${M[x.a].team === who.team ? '' : esc(nm[x.a]) + '의 '}${x.n} ${x.c}회 −${fmt(x.d)}</span>`);
+  for (const b of a.bars) sub.push(`<span class="xd">${esc(nm[b.t])}: 행동 ${Math.round(Math.abs(b.v) * 100)}% ${b.v > 0 ? '지연' : '앞당김'}</span>`);
   for (const g of a.gains) sub.push(`${esc(nm[g.t])}: ${ST_KO[g.k] || g.k}${g.n > 1 ? ' ×' + g.n : ''}`);
   if (a.spawn >= 0) sub.push(`✦ ${esc(nm[a.spawn])} ${M[a.spawn].sum ? '소환' : '실체화'}`);
   for (const f of a.falls) sub.push(`<span class="fl">✝ ${esc(nm[f])} 쓰러짐</span>`);
@@ -1132,9 +1139,9 @@ function drawMini() {
   const g = mmGeo(), dpr = Math.min(2, window.devicePixelRatio || 1), cv = g.cv;
   if (cv.width !== g.w * dpr) { cv.width = g.w * dpr; cv.height = g.h * dpr; cv.style.width = g.w + 'px'; cv.style.height = g.h + 'px'; }
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.w, g.h);
-  const editing = !cur, heat = finding && finding.heat; // the search's cells so far: the greener, the better
+  const editing = !cur, box = cellBox(state.mode), heat = finding && finding.heat; // the search's cells so far: the greener, the better
   for (let gy = MM.y0; gy <= MM.y1; gy++) for (let gx = MM.x0; gx <= MM.x1; gx++) {
-    const [px, py] = toPx(gx, gy), boxA = gy >= CELL_BOX.y[0][0] && gy <= CELL_BOX.y[0][1], boxB = gy >= CELL_BOX.y[1][0] && gy <= CELL_BOX.y[1][1];
+    const [px, py] = toPx(gx, gy), inX = gx >= box.x[0] && gx <= box.x[1], boxA = inX && gy >= box.y[0][0] && gy <= box.y[0][1], boxB = inX && gy >= box.y[1][0] && gy <= box.y[1][1];
     c.fillStyle = (gx + gy) & 1 ? '#2b2925' : '#26241f'; if (editing && boxA) c.fillStyle = (gx + gy) & 1 ? '#25324a' : '#212d43'; if (editing && boxB) c.fillStyle = (gx + gy) & 1 ? '#45282a' : '#3e2426';
     c.fillRect(px - MM.c / 2 + 0.5, py - MM.c / 2 + 0.5, MM.c - 1, MM.c - 1);
     const q = heat && heat.get(gx + ',' + gy); if (q != null) { c.fillStyle = `rgba(123, 201, 111, ${(0.06 + 0.74 * q).toFixed(3)})`; c.fillRect(px - MM.c / 2 + 0.5, py - MM.c / 2 + 0.5, MM.c - 1, MM.c - 1); }
@@ -1152,10 +1159,10 @@ function drawMini() {
     if (editing && fixedCellOf(u.m)) { c.strokeStyle = '#ffd24a'; c.lineWidth = 1.5; c.strokeRect(px - MM.c / 2 + 1.5, py - MM.c / 2 + 1.5, MM.c - 3, MM.c - 3); }
     c.globalAlpha = 1;
   });
-  $('#mmCap').textContent = finding ? finding.text : editing ? '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기' : '실시간 위치 · 원 둘레 = 남은 생명';
+  $('#mmCap').textContent = finding ? finding.text : editing ? (state.mode === 'pvp' ? '시작 위치 · 대전은 진영마다 5×4칸 · 색칠된 칸 안에서 끌어 옮기기' : '시작 위치 · 파란 칸(아군)·빨간 칸(상대) 안에서 끌어 옮기기') : '실시간 위치 · 원 둘레 = 남은 생명';
 }
 const defOf = (m) => { for (const t of state.teams) for (const d of t) if (d.uid === m.ref) return d; return null; };
-const fixedCellOf = (m) => { const d = defOf(m); return d && d.cell && (m.kind !== 'mob' || !m.nth) ? d.cell : null; };
+const fixedCellOf = (m) => { const d = defOf(m); return d && okCell(d.cell, m.team, state.mode) && (m.kind !== 'mob' || !m.nth) ? d.cell : null; };
 function mmPick(e) {
   const g = mmGeo(), rect = g.cv.getBoundingClientRect(), px = e.clientX - rect.left, py = e.clientY - rect.top;
   return { px, py, gy: Math.round(px / MM.c - 0.5) + MM.y0, gx: Math.round(py / MM.c - 0.5) + MM.x0 };
@@ -1173,7 +1180,7 @@ $('#miniMap').addEventListener('pointermove', (e) => { if (!drag) return; const 
 $('#miniMap').addEventListener('pointerup', (e) => {
   if (!drag) return;
   const p = mmPick(e), t = drag.m.team, d = defOf(drag.m); drag = null;
-  if (d && p.gx >= CELL_BOX.x[0] && p.gx <= CELL_BOX.x[1] && p.gy >= CELL_BOX.y[t][0] && p.gy <= CELL_BOX.y[t][1]) { d.cell = [p.gx, p.gy]; touch(true); showRoster(); }
+  if (d && okCell([p.gx, p.gy], t, state.mode)) { d.cell = [p.gx, p.gy]; touch(true); showRoster(); }
   else { toast(t ? '상대는 빨간 칸 안에만 놓을 수 있습니다' : '아군은 파란 칸 안에만 놓을 수 있습니다'); drawMini(); }
 });
 $('#mmReset').addEventListener('click', () => { for (const t of state.teams) for (const d of t) delete d.cell; touch(true); showRoster(); });
