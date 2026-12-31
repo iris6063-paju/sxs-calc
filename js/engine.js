@@ -1568,11 +1568,13 @@ export function simulate(P, seed, log) {
     const s = k.s, G = kitGeo(s, kitCo(u)), e = G.entries[pl.ei];
     B.castId++; u.casts++;
     if (pl.x !== u.x || pl.y !== u.y) moveTo(u, pl.x, pl.y);
+    if (!u.alive || B.over) return; // fell on the way
     if (!e.dep) u.flip = e.flip;
     const ax = u.x + e.r[0], ay = u.y + e.r[1];
     if (s.leap) { // Phoenix Dive / Starbreak Impact: the caster lands on the aimed cell (or the nearest free one)
       let c = null; for (const [ddx, ddy] of diaOf(u)) { if (fits(u, ax + ddx, ay + ddy)) { c = [ax + ddx, ay + ddy]; break; } }
       if (c) moveTo(u, c[0], c[1], 1);
+      if (!u.alive || B.over) return;
     }
     const foes0 = foesOf(u);
     const inCells = (cells, bx, by) => { const out = []; for (const [cx, cy] of cells) { const x = bx + cx, y = by + cy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = occ[y * W + x]; if (o >= 0) { const t = U[o]; if (t.alive && t.team !== u.team && !out.includes(t)) out.push(t); } } return out; };
@@ -1628,6 +1630,7 @@ export function simulate(P, seed, log) {
       if (mp.pierce && u.casts % mp.pierce[0].n === 0) u.pierceUntil = u.turnNo + mp.pierce[0].t;
     }
     if (pl.x !== u.x || pl.y !== u.y) moveTo(u, pl.x, pl.y, s.leap);
+    if (!u.alive || B.over) return; // fell on the way (Laceration, Winds of Resistance, burning ground)
     const ce = ev ? { e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: s.el, tg: pl.targets.map((t) => t.id), ax: pl.ax, ay: pl.ay, sh: s.tg.t, ar: s.tg.ar || s.tg.r || 0 } : null;
     if (ce) ev.push(ce);
     let targets = pl.targets;
@@ -1725,7 +1728,7 @@ export function simulate(P, seed, log) {
         let t = targets[0];
         for (let i = 0; i < sp.max && !t.alive && !B.over; i++) {
           const p2 = plan(u, s, 0, foesOf(u)); if (!p2) break;
-          moveTo(u, p2.x, p2.y, 1); t = p2.targets[0]; one(t, n.coef, n.flat); afterHit(t);
+          moveTo(u, p2.x, p2.y, 1); if (!u.alive || B.over) break; t = p2.targets[0]; one(t, n.coef, n.flat); afterHit(t);
         }
       } else if (sp.k === 'perDebuff') {
         for (const t of targets) { if (!t.alive) continue; const kinds = new Set(t.st.filter((x) => !x.buff).map((x) => x.k)); const extra = Math.min(sp.max, kinds.size); for (let i = 0; i < extra; i++) one(t, n.coef, n.flat); }
@@ -1918,12 +1921,14 @@ export function simulate(P, seed, log) {
         const bn = fx.st.find(([key]) => key === 'boon');
         if (bn && (has(u, 'boon') || { n: 0 }).n >= bn[2]) return false; // Underground Boon at its 10 stacks
         if (!pre && fx.to === 'allies') supMove(u, { t: 'allies', r: fx.r, mode: 'buff', sid: s.id, ex: fx.ex, body: 1 });
+        if (!u.alive || B.over) return false; // fell on the way
         const tg = group(); open(); label(tg.map((t) => t.id));
         for (const t of tg) put(t, fx.st);
         return true;
       }
       case 'heal': {
         if (!pre && fx.to === 'allies') supMove(u, { t: 'allies', r: fx.r, mode: 'heal', sid: s.id, ex: fx.ex, body: 1 });
+        if (!u.alive || B.over) return false; // fell on the way
         const tg = group(), hurt = tg.filter((t) => t.hp < t.hpMax);
         if (!hurt.length && !fx.st) return false;
         open(); label(tg.map((t) => t.id));
@@ -2359,6 +2364,7 @@ export function simulate(P, seed, log) {
     return { t: b.to === 'allies' ? 'allies' : b.to === 'owner' ? 'owner' : 'allyLow', r: b.r, mode: 'buff', sid: s.id, pc: s.pc };
   }
   function tryCast(u, i, pre, keep) {
+    if (!u.alive || B.over) return 0;
     const k = u.skills[i], s = k.s;
     if (s.kind === 'kit') {
       const pl = kitPlan(u, s, pre ? 0 : u.pool);
@@ -2379,12 +2385,13 @@ export function simulate(P, seed, log) {
       else {
         // heals / shields / buffs on allies: walk to the cell the game's AI would pick first (not before the battle)
         const sp = (!pre || PRE_AI.has(s.id)) && supSpec(s); if (sp) supMove(u, sp, s.kind === 'heal' && lastCast(u, i));
+        if (!u.alive || B.over) return 0; // fell on the way: no heal, shield or buff
         if (!castSupport(u, k)) return 0;
       }
     }
     u.cds[i] = k.cd + 1;
     u.tCasts = (u.tCasts || 0) + 1;
-    if (u.ch && !pre) chOnCast(u, s);
+    if (u.ch && !pre && u.alive) chOnCast(u, s);
     runeReact(u);
     return 1;
   }
@@ -2548,11 +2555,11 @@ export function simulate(P, seed, log) {
     // end of turn: expire statuses
     if (u.alive) {
       let ch = 0;
-      for (let i = u.st.length - 1; i >= 0; i--) if (u.turnNo >= u.st[i].exp) {
-        const s = u.st[i];
+      for (const s of u.st.filter((x) => u.turnNo >= x.exp).reverse()) { // a copy: Shattering Ice's hit can take others off the list
+        const i = u.st.indexOf(s); if (i < 0 || u.turnNo < s.exp) continue;
         removeStatus(u, i); ch = 1;
         if (s.k === 'shield' && s.shift && s.v > 0) { const real = Math.min(s.v, u.hpMax - u.hp); if (real > 0) { u.hp += real; if (ev) ev.push({ e: 'heal', a: u.id, t: u.id, v: real, hp: u.hp }); } } // Healing Shift: what is left of the shield comes back as HP, 1:1
-        if (s.shatter && U[s.src] && U[s.src].alive && !B.over && u.alive) { const a = U[s.src]; pvLabel(a, '얼음 파편'); hit(a, u, a.ch.shatter.coef, a.ch.shatter.flat, 'water', { noProc: 1, noReact: 1 }); } // Shattering Ice
+        if (s.shatter && U[s.src] && U[s.src].alive && !B.over && u.alive) { const a = U[s.src]; pvLabel(a, '얼음 파편'); hit(a, u, a.ch.shatter.coef, a.ch.shatter.flat, 'water', { noProc: 1, noReact: 1 }); if (!u.alive || B.over) break; } // Shattering Ice
         if (s.shadow) u.shadowF = 0;
       }
       if (ch) recalc(u);

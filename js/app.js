@@ -1001,7 +1001,7 @@ function actLine(a, nm, M) {
   const who = M[a.u], tg = new Map();
   for (const c of a.casts) if (!c.sup) for (const t of c.tg) tg.set(t, 1);
   const tgs = [...tg.keys()], names = a.casts.map((c) => esc(c.n));
-  const what = names.length ? names.join(' · ') : a.skip ? '행동 불가' : a.spawn >= 0 ? '' : '사용 가능한 전투 스킬 없음';
+  const what = names.length ? names.join(' · ') : a.skip ? '행동 불가' : a.spawn >= 0 ? '' : a.falls.includes(a.u) ? '스킬을 쓰기 전에 쓰러짐' : '사용 가능한 전투 스킬 없음';
   const sub = [];
   if (a.move) sub.push(`이동`);
   if (a.dash) sub.push(`돌진`);
