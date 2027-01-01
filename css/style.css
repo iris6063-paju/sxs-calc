@@ -352,7 +352,6 @@ details.adv summary { cursor: pointer; font-size: 12px; font-weight: 800; color:
 .advel input { min-width: 0; width: 100%; padding-left: 4px; padding-right: 2px; font-size: 12px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
 .advel input::-webkit-inner-spin-button, .advel input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .stage canvas[hidden], .stage-ctl [hidden] { display: none; }
-#viewSeg.busy { opacity: .55; pointer-events: none; }
 
 /* stats from screenshots */
 .ocr-btn { border-color: var(--accent); color: var(--text); }

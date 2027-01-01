@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public');
 const INCLUDE = ['index.html', 'manifest.webmanifest', 'CREDITS.md', 'css', 'js', 'assets', 'vendor'];
-const SKIP = (rel) => /\.report\.txt$/.test(rel) || /(^|[\\/])_raw([\\/]|$)/.test(rel);
+const SKIP = (rel) => /\.report\.txt$/.test(rel);
 
 fs.rmSync(OUT, { recursive: true, force: true });
 let files = 0, bytes = 0;

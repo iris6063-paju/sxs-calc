@@ -1,5 +1,5 @@
 // 2D battle stage: painted arena seen from slightly above, figures drawn in several poses (art2d.js), skill effects (fx2d.js)
-// and the replay player. It offers the same functions as the 3D scene (scene.js), so app.js can switch between them.
+// and the replay player.
 import { MOB, PET } from './engine.js';
 import { EL } from './sprites.js';
 import { ST_SHORT, stOrder } from './status.js';
@@ -22,7 +22,7 @@ function bodyH(m, mob) { if (m.kind === 'hero') return 100; if (m.kind === 'pet'
 
 export function createStage2D(canvas, term) {
   const cx = canvas.getContext('2d'), F = new FX();
-  let units = [], play = null, speed = 1, paused = false, active = true, running = false, tAll = 0, animT = 0, last = 0, ground = paintGround('colosseum');
+  let units = [], play = null, speed = 1, paused = false, running = false, tAll = 0, animT = 0, last = 0, ground = paintGround('colosseum');
   let W = 0, H = 0, D = 1, turnU = null;
   const cam = { x: 0, y: -60, s: 0.6, user: null }, nums = [], labels = [], tiles = [], traps = new Map(), motes = [];
   let hype = 0; // the spectators: rises with critical hits and falls of a unit
@@ -74,7 +74,7 @@ export function createStage2D(canvas, term) {
     for (const t of tg.slice(0, 12)) for (let i = 0; i < t.sz; i++) for (let j = 0; j < t.sz; j++) add(t.gx - Math.floor((t.sz - 1) / 2) + i, t.gy - Math.floor((t.sz - 1) / 2) + j);
   }
 
-  /* ── replay events (order and log lines follow scene.js) ── */
+  /* ── replay events ── */
   function flushCast() {
     const p = play; if (!p || !p.cur) return; const c = p.cur; p.cur = null;
     if (!c.sup && !c.n) term.line('  ⎿ 빗나감', '#8f8b80');
@@ -328,7 +328,7 @@ export function createStage2D(canvas, term) {
     cx.setTransform(D, 0, 0, D, 0, 0); if (!frame.v || frame.vw !== W || frame.vh !== H) { frame.vw = W; frame.vh = H; frame.v = cx.createRadialGradient(W / 2, H * 0.52, Math.min(W, H) * 0.45, W / 2, H * 0.52, Math.hypot(W, H) * 0.6); frame.v.addColorStop(0, 'rgba(20,8,24,0)'); frame.v.addColorStop(1, 'rgba(20,8,24,.42)'); } cx.fillStyle = frame.v; cx.fillRect(0, 0, W, H); drawOrder();
   }
   function tick(now) { if (!running) return; requestAnimationFrame(tick); const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now; try { frame(dt); } catch (e) { if (!tick.err) { tick.err = 1; console.error(e); } } }
-  function wake() { const on = active && !document.hidden; if (!on) running = false; else if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick); } }
+  function wake() { if (document.hidden) running = false; else if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick); } }
   document.addEventListener('visibilitychange', wake); wake();
 
   /* drag to look around */
@@ -338,7 +338,7 @@ export function createStage2D(canvas, term) {
   for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { drag = null; });
 
   return {
-    term, setActive(v) { active = !!v; wake(); if (active) { term.dirty = true; resize(); snap = true; } }, setRoster, setGround(key) { ground = paintGround(key); motes.length = 0; }, setTopView() {}, isTopView: () => false, refreshModels() {},
+    term, setRoster, setGround(key) { ground = paintGround(key); motes.length = 0; },
     play: startReplay, stop() { play = null; turnU = null; clearFx(); }, setSpeed(v) { speed = v; }, setPaused(v) { paused = v; }, isPaused: () => paused, isPlaying: () => !!(play && !play.done), skip() { if (!play || play.done) return; seek(play.ev.length); }, seek, stepAction,
     pos: () => (play ? { i: play.i, n: play.ev.length, round: play.round, done: play.done } : null),
     live: () => units.map((u) => ({ m: u.m, mood: moodOf(u), hp: u.hp, sh: u.sh, alive: u.alive, hidden: u.hidden, x: u.gx, y: u.gy, sts: [...u.sts].sort((a, b) => stOrder(a) - stOrder(b)).map(([k, e]) => ({ k, n: e.n, b: e.b, left: e.d ? Math.max(1, e.at + e.d - u.tn) : 0 })) })),

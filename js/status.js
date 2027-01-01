@@ -1,4 +1,4 @@
-// Status names for the replay (3D chips use the short form, the live panel the full one). Korean client terms where known.
+// Status names for the replay (chips in the arena use the short form, the live panel the full one). Korean client terms where known.
 export const ST_KO = {
   abreak: '방어력 감소', weak: '공격력 감소', slow: '감속', stun: '스턴', freeze: '빙결', immob: '속박', taunt: '도발', frenzy: '광란', blind: '실명',
   cold: '냉기', wet: '습윤', dot: '지속 대미지', riven: '막기율 감소', sigil: '낙인', vuln: '취약', wither: '시듦', retrib: '응징(치명타율·명중 감소)',

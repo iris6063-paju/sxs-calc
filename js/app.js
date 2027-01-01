@@ -6,10 +6,8 @@ import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
 import { ST_KO } from './status.js';
-import { loadSheets, sheet, sheetURL, faceIndex } from './sheets.js';
 import { EL } from './sprites.js';
 import { drawCard, faceStyle, figureFor, indexP, POSE_KO } from './art2d.js';
-import { loadArt } from './art.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -188,30 +186,8 @@ function touch(noRoster) {
 }
 
 /* ───────── stage ───────── */
-// the 2D arena is the default; the 3D scene (three.js, ~10 MB with its models) loads only when 「3D」 is chosen
-const term = new Terminal(), stage2 = createStage2D($('#stage'), term), VIEW_KEY = 'sxs-view';
-if (location.hostname === 'localhost') window.sxsStage = stage2; // local inspection only
-let stage = stage2, stage3 = null, view = '2d', viewBusy = false;
-async function setView(v) {
-  if (v === view || viewBusy) return;
-  const at = cur && stage.pos(), was = stage.isPaused(), done = at && at.done;
-  if (v === '3d') {
-    viewBusy = true; $('#viewSeg').classList.add('busy'); $('#stage3d').hidden = false; // the canvas needs its size before the scene starts
-    try {
-      if (!stage3) {
-        const [sc, toon, glb] = await Promise.all([import('./scene.js'), import('./toon.js'), import('./glbmodel.js')]);
-        await Promise.all([toon.loadToon(), loadSheets(), loadArt()]); stage3 = sc.createStage($('#stage3d'), term);
-        glb.loadGlb().then(() => { if (stage !== stage3) return; if (!running && !stage.isPlaying() && !cur) showRoster(); else stage.refreshModels(); });
-      }
-    } catch (e) { console.error(e); $('#stage3d').hidden = true; toast('3D 화면을 불러오지 못했습니다. 2D로 계속 보여 줍니다.'); viewBusy = false; $('#viewSeg').classList.remove('busy'); return; }
-    viewBusy = false; $('#viewSeg').classList.remove('busy');
-  }
-  const next = v === '3d' ? stage3 : stage2; stage.stop(); stage.setActive(false); view = v; stage = next; stage.setActive(true);
-  $('#stage').hidden = v === '3d'; $('#stage3d').hidden = v !== '3d'; $('#topBtn').hidden = v !== '3d'; $('#stageHint').textContent = v === '3d' ? '드래그: 회전 · ＋/－: 확대' : '드래그: 이동 · ＋/－: 확대';
-  $$('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.view === v)); try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* private mode */ }
-  stage.setGround(state.ground || 'colosseum'); stage.setSpeed(+($('#speedSeg button.on') || { dataset: { speed: 1 } }).dataset.speed);
-  if (running) { try { stage.setRoster(roster(toSetup())); } catch (e) { /* shown by the run */ } } else if (cur) { stage.play(cur.r.events, cur.r.meta, playHooks(cur.r, cur.setup)); stage.seek(at ? at.i : 0); stage.setPaused(was && !done); syncPause(); hud(); scheduleBattle(); } else showRoster();
-}
+const term = new Terminal(), stage = createStage2D($('#stage'), term);
+if (location.hostname === 'localhost') window.sxsStage = stage; // local inspection only
 function showRoster() {
   if (running) return;
   stage.stop();
@@ -486,17 +462,12 @@ function petBlock(u) {
   }
   return `<div class="petbox"><div class="pet-row">${p ? `<canvas class="ava mob" width="96" height="96" data-pet="${p.id}"></canvas>` : ''}<label class="f" style="flex:1"><span>판타몬</span><select data-pf="id" data-val="${pt ? pt.id : ''}">${PET_OPTS}</select></label>${p ? '<button class="btn" data-act="petBase" title="캐릭터 능력치 × 판타몬 기본 비율로 채웁니다">비율로 채우기</button>' : ''}</div>${body}</div>`;
 }
-/* key poses of the class in the hero card; face of a unit in the battle panel (the 3D view keeps the faces of its SD sheets) */
+/* key poses of the class in the hero card; face of a unit in the battle panel */
 const STRIP = [0, 1, 3, 4, 5, 6, 7];
-const poseStrip = (cls) => `<div class="turn" title="2D 경기장에서 쓰는 동작 그림">${STRIP.map((i) => `<figure><canvas width="132" height="132" data-pcls="${cls}" data-pose="${i}"></canvas><figcaption>${POSE_KO[i]}</figcaption></figure>`).join('')}</div>`;
+const poseStrip = (cls) => `<div class="turn" title="경기장에서 쓰는 동작 그림">${STRIP.map((i) => `<figure><canvas width="132" height="132" data-pcls="${cls}" data-pose="${i}"></canvas><figcaption>${POSE_KO[i]}</figcaption></figure>`).join('')}</div>`;
 /** what art2d needs to know about a unit besides its roster entry */
 const figInfo = (m, all) => ({ mob: m.kind === 'mob' ? MOB.get(m.key) : null, pet: m.kind === 'pet' ? PET.get(m.petId) : null, owner: m.clone && all ? all[m.owner] : null });
 function faceOf(m, all, mood) { const st = faceStyle(m, figInfo(m, all), mood, 36); return st ? `<span class="face" style="${st}"></span>` : ''; }
-function faceHtml(d, mood, px = 34) {
-  const m = d && sheet(d); if (!m) return '';
-  const f = m.faces, i = faceIndex(d, mood), h = Math.round((px * f.ch) / f.cw);
-  return `<span class="face" title="${esc(f.labels[i] || '')}" style="width:${px}px;height:${h}px;background-image:url(${sheetURL(d, f.f)});background-size:${px * f.n}px ${h}px;background-position:-${i * px}px 0"></span>`;
-}
 /** the number badge that names a unit on the map, in the unit list, on its card and in the arena */
 const tagHtml = (t, team, own) => (t ? `<i class="ub t${team}${own ? ' own' : ''}">${t}</i>` : '');
 /** a card's number(s): the same count as the engine's (every monster of a group has its own) */
@@ -1132,7 +1103,7 @@ function drawLive() {
   $('#liveList').innerHTML = order.map((i) => {
     const u = L[i];
     const mood = end && u.alive ? (end.w === u.m.team ? 'joy' : 'sad') : u.mood;
-    const face = u.d ? faceHtml(u.d, mood) : stage === stage2 ? faceOf(u.m, metas, mood) : '';
+    const face = faceOf(u.m, metas, mood);
     if (u.hidden && !u.alive) return u.m.pet && !u.m.sum ? `<div class="lv pet off"><span class="nm">${tagHtml(u.m.tag, u.m.team, 1)}🐾 ${esc(nm[i])}</span><small>실체화 대기</small></div>` : '';
     const f = Math.max(0, u.hp / u.m.hpMax), s = Math.min(1 - f, u.sh / u.m.hpMax);
     const chips = !u.alive ? '' : u.sts.map((x) => `<i class="st ${x.k === 'shield' ? 'sh' : ST_CTRL.has(x.k) ? 'cc' : x.b ? 'bf' : 'db'}">${ST_KO[x.k] || x.k}${x.n > 1 ? ' ×' + x.n : ''}${x.left ? ` · ${x.left}턴` : ''}</i>`).join('');
@@ -1307,10 +1278,8 @@ $('#logList').addEventListener('click', (e) => { const l = e.target.closest('.lg
 $('#groundSel').innerHTML = GROUND_LIST.map(([k, ko]) => `<option value="${k}">${ko}</option>`).join('');
 $('#groundSel').value = state.ground || 'colosseum'; stage.setGround(state.ground || 'colosseum');
 $('#groundSel').addEventListener('change', (e) => { state.ground = e.target.value; stage.setGround(state.ground); touch(true); });
-$('#topBtn').addEventListener('click', () => { stage.setTopView(!stage.isTopView()); $('#topBtn').classList.toggle('on', stage.isTopView()); });
 window.addEventListener('resize', () => { drawStrip(); drawMini(); });
-$('#viewBtn').addEventListener('click', () => { stage.resetView(); $('#topBtn').classList.remove('on'); });
-$('#viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
+$('#viewBtn').addEventListener('click', () => stage.resetView());
 $('#zoomIn').addEventListener('click', () => stage.zoom(0.82));
 $('#zoomOut').addEventListener('click', () => stage.zoom(1.22));
 
@@ -1323,6 +1292,5 @@ term.line('> 팀을 구성하고 「승률 계산」을 누르세요', '#9b978b'
 const artP = indexP.then(() => new Promise((ok) => {
   const all = state.teams.flat().flatMap((u) => [u, u.pet && u.pet.id ? { kind: 'pet', petId: u.pet.id } : null]).filter(Boolean), look = () => { if (all.every((m) => figureFor(m, figInfo(m)).ready())) { clearInterval(iv); ok(); } }, iv = setInterval(look, 60); look();
 }));
-let savedView = null; try { savedView = localStorage.getItem(VIEW_KEY); } catch (e) { /* private mode */ }
-if (savedView === '3d') setView('3d');
+try { localStorage.removeItem('sxs-view'); } catch (e) { /* private mode */ } // left over from the former 2D / 3D switch
 if (state.teams[0].length && state.teams[1].length) Promise.race([artP, new Promise((r) => setTimeout(r, 4000))]).then(() => setTimeout(run, 300));

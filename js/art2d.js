@@ -1,7 +1,7 @@
 // Figures of the 2D arena, the cards and the unit list (assets/poses: drawn by tools/gen_poses.mjs, cut by tools/cut_poses.py).
 // Every figure is one picture with several poses. Heroes: idle, step, pass, wind-up, strike, cast, hit, down; everybody else:
 // idle, move, wind-up, strike, hit. Pictures load on demand; a missing one falls back to the drawn sticker of sprites.js.
-import { drawMob, drawPet } from './sprites.js';
+import { drawMob } from './sprites.js';
 
 const BASE = new URL('../assets/poses/', import.meta.url);
 const SUM_ID = { golem: 's3181', wolf: 's3182', plant: 's3183', frog: 's3184', relic: 's3190' };
@@ -42,9 +42,9 @@ class Figure {
 export function figureFor(m, info = {}) {
   let id, fb = () => {};
   if (m.clone && info.owner && !info.owner.clone) return figureFor(info.owner, info.from || {});
-  if (m.kind === 'hero') { id = 'hero_' + m.cls; fb = (c, w, h) => drawMob(c, w, h, { en: 'hero', ty: 0, art: 'knight', hue: 210 }); }
-  else if (m.kind === 'pet') { id = 'p' + m.petId; if (info.pet) fb = (c, w, h) => drawPet(c, w, h, info.pet); }
-  else if (m.kind === 'summon') { id = SUM_ID[m.art] || 's3190'; fb = (c, w, h) => drawMob(c, w, h, { ty: 0, en: m.name, art: m.art, hue: 200 }); }
+  if (m.kind === 'hero') { id = 'hero_' + m.cls; fb = (c, w, h) => drawMob(c, w, h, { en: 'guard', ty: 0 }); }
+  else if (m.kind === 'pet') { id = 'p' + m.petId; if (info.pet) fb = (c, w, h) => drawMob(c, w, h, { en: info.pet.en, ty: 0 }); }
+  else if (m.kind === 'summon') { id = SUM_ID[m.art] || 's3190'; fb = (c, w, h) => drawMob(c, w, h, { ty: 0, en: m.art || '' }); }
   else { id = 'm' + String(m.key).split('|')[0]; if (info.mob) fb = (c, w, h) => drawMob(c, w, h, info.mob); }
   let s = figs.get(id); if (!s) { s = new Figure(id, fb); figs.set(id, s); } s.ready(); return s;
 }
