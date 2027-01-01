@@ -6,8 +6,9 @@ import { createStage2D } from './stage2d.js';
 import { Terminal } from './terminal.js';
 import { GROUND_LIST } from './grounds.js';
 import { ST_KO } from './status.js';
-import { loadSheets, designOf, sheet, sheetURL, faceIndex } from './sheets.js';
-import { renderAvatar, EL } from './sprites.js';
+import { loadSheets, sheet, sheetURL, faceIndex } from './sheets.js';
+import { EL } from './sprites.js';
+import { drawCard, faceStyle, figureFor, indexP, POSE_KO } from './art2d.js';
 import { loadArt } from './art.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -199,7 +200,7 @@ async function setView(v) {
     try {
       if (!stage3) {
         const [sc, toon, glb] = await Promise.all([import('./scene.js'), import('./toon.js'), import('./glbmodel.js')]);
-        await Promise.all([toon.loadToon(), sheetsP]); stage3 = sc.createStage($('#stage3d'), term);
+        await Promise.all([toon.loadToon(), loadSheets(), loadArt()]); stage3 = sc.createStage($('#stage3d'), term);
         glb.loadGlb().then(() => { if (stage !== stage3) return; if (!running && !stage.isPlaying() && !cur) showRoster(); else stage.refreshModels(); });
       }
     } catch (e) { console.error(e); $('#stage3d').hidden = true; toast('3D 화면을 불러오지 못했습니다. 2D로 계속 보여 줍니다.'); viewBusy = false; $('#viewSeg').classList.remove('busy'); return; }
@@ -485,14 +486,12 @@ function petBlock(u) {
   }
   return `<div class="petbox"><div class="pet-row">${p ? `<canvas class="ava mob" width="96" height="96" data-pet="${p.id}"></canvas>` : ''}<label class="f" style="flex:1"><span>판타몬</span><select data-pf="id" data-val="${pt ? pt.id : ''}">${PET_OPTS}</select></label>${p ? '<button class="btn" data-act="petBase" title="캐릭터 능력치 × 판타몬 기본 비율로 채웁니다">비율로 채우기</button>' : ''}</div>${body}</div>`;
 }
-/* SD class sheet: turnaround strip in the hero card, expression icon in the battle panel */
-const DESIGN_KO = { warrior: '전사', mage: '마법사', knight: '기사', duelist: '투사', sorcerer: '주술사', sage: '현자' };
-// direction order as printed on each sheet (only 투사 puts 후측면 before 후면)
-const TURN_KO = (d) => (d === 'duelist' ? ['정면', '3/4', '측면', '후측면', '후면'] : ['정면', '3/4', '측면', '후면', '후측면']);
-function turnStrip(cls) {
-  const d = designOf(cls), m = d && sheet(d); if (!m) return '';
-  return `<div class="turn" title="SD 방향 시트 (${DESIGN_KO[d]} 계열)">${m.turn.map((t, i) => `<figure><img src="${sheetURL(d, t.f)}" alt="" loading="lazy"><figcaption>${TURN_KO(d)[i] || ''}</figcaption></figure>`).join('')}</div>`;
-}
+/* key poses of the class in the hero card; face of a unit in the battle panel (the 3D view keeps the faces of its SD sheets) */
+const STRIP = [0, 1, 3, 4, 5, 6, 7];
+const poseStrip = (cls) => `<div class="turn" title="2D 경기장에서 쓰는 동작 그림">${STRIP.map((i) => `<figure><canvas width="132" height="132" data-pcls="${cls}" data-pose="${i}"></canvas><figcaption>${POSE_KO[i]}</figcaption></figure>`).join('')}</div>`;
+/** what art2d needs to know about a unit besides its roster entry */
+const figInfo = (m, all) => ({ mob: m.kind === 'mob' ? MOB.get(m.key) : null, pet: m.kind === 'pet' ? PET.get(m.petId) : null, owner: m.clone && all ? all[m.owner] : null });
+function faceOf(m, all, mood) { const st = faceStyle(m, figInfo(m, all), mood, 36); return st ? `<span class="face" style="${st}"></span>` : ''; }
 function faceHtml(d, mood, px = 34) {
   const m = d && sheet(d); if (!m) return '';
   const f = m.faces, i = faceIndex(d, mood), h = Math.round((px * f.ch) / f.cw);
@@ -518,7 +517,7 @@ function heroHtml(u) {
         <label class="f"><span>이름</span><input type="text" data-f="name" value="${esc(u.name)}" maxlength="20"></label>
         <label class="f"><span>직업</span><select data-f="cls" data-val="${u.cls}">${CLS_OPTS}</select></label>
       </div>
-      ${turnStrip(u.cls)}
+      ${poseStrip(u.cls)}
       <div class="lvrow" style="margin-top:8px">${fld('레벨', 'level', u.level, `min="1" max="${HERO_MAXLV}" title="능력치 화면의 레벨(시즌 레벨 포함). 아크 III은 시즌 레벨로 Lv280까지 오릅니다"`)}<label class="f"><span>랭크</span><select data-f="rank" data-val="${u.rank || ''}" title="능력치 화면의 랭크. 랭크 기준값(치명타율 + 수치 등의 환산)과 몹과의 랭크 차이 보정에 씁니다">${SUBRANK_OPTS}</select></label><button class="btn" data-act="base" title="해당 레벨의 장비 제외 기본 능력치로 채웁니다">레벨 기본값 채우기</button><button class="btn ocr-btn" data-act="ocr" title="게임의 능력치 화면 캡처를 읽어 자동으로 채웁니다">📷 캡처로 입력</button></div>
       <div class="grid4">${fld('공격', 'atk', u.atk, 'min="1"', 'big atk')}${fld('방어', 'def', u.def, 'min="0"', 'big def')}${fld('생명', 'hp', u.hp, 'min="1"', 'big hp')}${fld('속도', 'spd', u.spd, 'min="1"', 'big spd')}</div>
       ${state.mode === 'pve' ? `<div class="pwrow"><label class="f"><span>전투력</span><input type="text" data-f="power" value="${u.power > 0 ? fmtP(u.power) : ''}" placeholder="추정 ${fmtP(powerEst({ ...u, ...u.adv }))}" autocomplete="off" title="게임 프로필 화면의 전투력. 5.25M · 525만 · 5250000 모두 됩니다"></label><div class="note" data-pwnote>${powerNote(u)}</div></div>` : ''}
@@ -624,11 +623,12 @@ function findUnit(uidv) { for (let ti = 0; ti < 2; ti++) { const i = state.teams
 function rerenderUnit(card, u) { const tmp = document.createElement('div'); tmp.innerHTML = u.kind === 'mob' ? mobHtml(u) : heroHtml(u); const n = tmp.firstElementChild; card.replaceWith(n); hydrate(n); return n; }
 function drawAvatars(root = document) {
   const t = performance.now() / 1000;
-  $$('canvas[data-ava]', root).forEach((cv) => { const f = findUnit(cv.dataset.ava); if (f) renderAvatar(cv, f.u, f.u.kind === 'mob' ? MOB.get(f.u.key) : null, t); });
-  $$('canvas[data-pet]', root).forEach((cv) => renderAvatar(cv, { kind: 'pet' }, PET.get(+cv.dataset.pet)));
+  $$('canvas[data-ava]', root).forEach((cv) => { const f = findUnit(cv.dataset.ava); if (f) drawCard(cv, f.u, figInfo(f.u), t); });
+  $$('canvas[data-pet]', root).forEach((cv) => { const m = { kind: 'pet', petId: +cv.dataset.pet }; drawCard(cv, m, figInfo(m)); });
+  $$('canvas[data-pcls]', root).forEach((cv) => { if (cv.offsetParent) drawCard(cv, { kind: 'hero', cls: cv.dataset.pcls }, {}, 0, +cv.dataset.pose); });
 }
-setInterval(() => { if (document.hidden) return; const t = performance.now() / 1000; $$('.unit.hero canvas[data-ava]').forEach((cv) => { const f = findUnit(cv.dataset.ava); if (f) renderAvatar(cv, f.u, null, t); }); }, 90);
-window.addEventListener('sxs-art', () => drawAvatars());
+setInterval(() => { if (document.hidden) return; const t = performance.now() / 1000; $$('.unit.hero canvas[data-ava]').forEach((cv) => { const f = findUnit(cv.dataset.ava); if (f) drawCard(cv, f.u, {}, t); }); }, 90);
+window.addEventListener('sxs-art', () => { drawAvatars(); if (stage) drawLive(); });
 
 /* ───────── picker (skills & charms, with icons) ───────── */
 const picker = { uid: null, kind: 'sk', i: 0, cls: 'line', q: '' };
@@ -681,7 +681,7 @@ const ocrHost = {
 function onTeamClick(ti, e) {
   const btn = e.target.closest('[data-act]'); if (!btn) return;
   const act = btn.dataset.act, team = state.teams[ti], card = e.target.closest('.unit'), f = card ? findUnit(card.dataset.uid) : null;
-  if (act === 'toggle') { if (e.target.closest('.unit-btns')) return; card.classList.toggle('open'); if (card.classList.contains('open')) openSet.add(card.dataset.uid); else openSet.delete(card.dataset.uid); return; }
+  if (act === 'toggle') { if (e.target.closest('.unit-btns')) return; card.classList.toggle('open'); if (card.classList.contains('open')) { openSet.add(card.dataset.uid); drawAvatars(card); } else openSet.delete(card.dataset.uid); return; }
   if (act === 'pick' && f) { openPicker(f.u, btn.dataset.kind, +btn.dataset.i); return; }
   if ((act === 'up' || act === 'down') && f) { const i = +btn.dataset.i, j = act === 'up' ? i - 1 : i + 1; if (j < 0 || j > 3) return; const s = f.u.skills; [s[i], s[j]] = [s[j], s[i]]; rerenderUnit(card, f.u); touch(); return; }
   if (act === 'base' && f) { Object.assign(f.u, heroBase(f.u.level)); rerenderUnit(card, f.u); touch(); return; }
@@ -1125,14 +1125,14 @@ let lateT = 0; function scheduleBattleLate() { clearTimeout(lateT); lateT = setT
 /* live unit list: HP + shield bar, statuses with stacks and own turns left */
 function drawLive() {
   const L = stage.live(); if (!L.length) { $('#liveList').innerHTML = ''; return; }
-  const nm = cur ? cur.nm : unitNames(L.map((u) => u.m));
+  const metas = L.map((u) => u.m), nm = cur ? cur.nm : unitNames(metas);
   const pos = stage.pos(), end = cur && pos && pos.done ? cur.r.events[cur.r.events.length - 1] : null;
   // in the order of the numbers: a character, then its Fantomon and summons
   const order = L.map((u, i) => i).sort((a, b) => L[a].m.team - L[b].m.team || (L[a].m.tag || 0) - (L[b].m.tag || 0) || (L[a].m.pet || L[a].m.sum ? 1 : 0) - (L[b].m.pet || L[b].m.sum ? 1 : 0) || a - b);
   $('#liveList').innerHTML = order.map((i) => {
     const u = L[i];
     const mood = end && u.alive ? (end.w === u.m.team ? 'joy' : 'sad') : u.mood;
-    const face = u.d ? faceHtml(u.d, mood) : '';
+    const face = u.d ? faceHtml(u.d, mood) : stage === stage2 ? faceOf(u.m, metas, mood) : '';
     if (u.hidden && !u.alive) return u.m.pet && !u.m.sum ? `<div class="lv pet off"><span class="nm">${tagHtml(u.m.tag, u.m.team, 1)}🐾 ${esc(nm[i])}</span><small>실체화 대기</small></div>` : '';
     const f = Math.max(0, u.hp / u.m.hpMax), s = Math.min(1 - f, u.sh / u.m.hpMax);
     const chips = !u.alive ? '' : u.sts.map((x) => `<i class="st ${x.k === 'shield' ? 'sh' : ST_CTRL.has(x.k) ? 'cc' : x.b ? 'bf' : 'db'}">${ST_KO[x.k] || x.k}${x.n > 1 ? ' ×' + x.n : ''}${x.left ? ` · ${x.left}턴` : ''}</i>`).join('');
@@ -1319,9 +1319,10 @@ function renderAll() { renderTeam(0); renderTeam(1); syncSettings(); showRoster(
 $$('#speedSeg button')[0].classList.add('on');
 renderAll();
 term.line('> 팀을 구성하고 「승률 계산」을 누르세요', '#9b978b');
-loadArt().then(() => { drawAvatars(); if (!running && !stage.isPlaying()) showRoster(); });
-// SD class sheets (sprites, faces, effects): the first auto-run waits for them (at most 4 s)
-const sheetsP = loadSheets().then(() => { if (!running && !stage.isPlaying()) renderAll(); else drawAvatars(); });
+// the figures of both teams: the first auto-run waits for them (at most 4 s)
+const artP = indexP.then(() => new Promise((ok) => {
+  const all = state.teams.flat().flatMap((u) => [u, u.pet && u.pet.id ? { kind: 'pet', petId: u.pet.id } : null]).filter(Boolean), look = () => { if (all.every((m) => figureFor(m, figInfo(m)).ready())) { clearInterval(iv); ok(); } }, iv = setInterval(look, 60); look();
+}));
 let savedView = null; try { savedView = localStorage.getItem(VIEW_KEY); } catch (e) { /* private mode */ }
 if (savedView === '3d') setView('3d');
-if (state.teams[0].length && state.teams[1].length) Promise.race([sheetsP, new Promise((r) => setTimeout(r, 4000))]).then(() => setTimeout(run, 300));
+if (state.teams[0].length && state.teams[1].length) Promise.race([artP, new Promise((r) => setTimeout(r, 4000))]).then(() => setTimeout(run, 300));

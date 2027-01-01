@@ -1,13 +1,12 @@
-// 2D battle stage: painted arena seen from slightly above, SD characters as standing pictures, skill effects (fx2d.js)
+// 2D battle stage: painted arena seen from slightly above, figures drawn in several poses (art2d.js), skill effects (fx2d.js)
 // and the replay player. It offers the same functions as the 3D scene (scene.js), so app.js can switch between them.
 import { MOB, PET } from './engine.js';
 import { EL } from './sprites.js';
-import { designOf } from './sheets.js';
 import { ST_SHORT, stOrder } from './status.js';
 import { clockEv, seedClock, upcoming } from './order.js';
 import { TW, TH, SQ, PAL, FX, ACT, recipeFor, hitSpark, glow, kit } from './fx2d.js';
-import { paintGround, AREA, SCREEN, BX, BY } from './bg2d.js';
-import { loadIndex, spriteFor, refreshFallbacks } from './art2d.js';
+import { paintGround, waveBanner, AREA, SCREEN, BX, BY } from './bg2d.js';
+import { figureFor } from './art2d.js';
 
 const SANS = '"Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif', TAU = Math.PI * 2;
 const fmt = (n) => Math.round(n).toLocaleString('ko-KR'), cl = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), lerp = (a, b, k) => a + (b - a) * k, eo = (k) => 1 - Math.pow(1 - cl(k), 3);
@@ -15,6 +14,9 @@ const off = (m) => ((m.sz || 1) % 2 ? 0 : 0.5), wx = (gy) => (gy - 10) * TW, wy 
 const TEAM = [['#4d9bff', '#1c4f9e', '#cfe4ff'], ['#ff6658', '#9c2a22', '#ffd6cf']];
 const CTRL = ['stun', 'freeze', 'immob', 'frenzy', 'taunt'];
 const CALM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// figures that float above the ground
+const HOVER = new Set('m3224 m3231 m3249 m3250 m3274 m3302 m3437 m3440 m3458 m3611 m3613 m3617 m3631 m3638 m3639 m3640 m3662 m3664 m3668 m3706 p1605'.split(' '));
+const LAST = { attack: 0.5, skill: 0.6, hit: 0.3, guard: 0.34, dodge: 0.32 }; // seconds an action lasts
 /** drawn height of a unit in world pixels */
 function bodyH(m, mob) { if (m.kind === 'hero') return 100; if (m.kind === 'pet') return 64; if (m.kind === 'summon') return 70; if (m.sz > 1) return m.sz * 62; const t = mob ? mob.ty : 0; return t === 2 ? 126 : t === 1 ? 94 : 76; }
 
@@ -23,26 +25,29 @@ export function createStage2D(canvas, term) {
   let units = [], play = null, speed = 1, paused = false, active = true, running = false, tAll = 0, animT = 0, last = 0, ground = paintGround('colosseum');
   let W = 0, H = 0, D = 1, turnU = null;
   const cam = { x: 0, y: -60, s: 0.6, user: null }, nums = [], labels = [], tiles = [], traps = new Map(), motes = [];
-  loadIndex();
-  const art = () => refreshFallbacks(); window.addEventListener('sxs-art', art);
+  let hype = 0; // the spectators: rises with critical hits and falls of a unit
 
   /* ── units ── */
-  function makeUnit(m, i) {
+  function makeUnit(m, i, all) {
     const mob = m.kind === 'mob' ? MOB.get(m.key) : null, pet = m.kind === 'pet' ? PET.get(m.petId) : null, sz = m.sz || 1;
-    const u = { m, i, mob, pet, sz, hp: m.hpMax, sh: 0, alive: !m.out, hidden: !!m.out, sts: new Map(), tn: 0, gx: m.x, gy: m.y, h: bodyH(m, mob), w: sz * TW * 0.42, hit: 0, hx: 0, lastHit: -9, bigHit: false, an: { st: 'idle', t0: 0 }, face: m.team ? -1 : 1, tw: null, fall: 0, born: 1, seed: i * 1.7, hpV: m.hpMax, lx: 1, ly: 0, nx: null, iv: 0, shift: 0, shiftT: 0 };
+    const u = { m, i, mob, pet, sz, hp: m.hpMax, sh: 0, alive: !m.out, hidden: !!m.out, sts: new Map(), tn: 0, gx: m.x, gy: m.y, h: bodyH(m, mob), w: sz * TW * 0.42, hit: 0, hx: 0, lastHit: -9, bigHit: false, an: { st: 'idle', t0: 0 }, face: m.team ? -1 : 1, tw: null, fall: 0, born: 1, seed: i * 1.7, hpV: m.hpMax, lx: 1, ly: 0, nx: null, iv: 0, shift: 0, shiftT: 0, pi: -1, pp: -1, pt: -9 };
+    const o = m.clone && all ? all[m.owner] : null; u.spr = figureFor(m, { mob, pet, owner: o, from: o && o.kind === 'mob' ? { mob: MOB.get(o.key) } : {} });
     place(u, m.x, m.y); return u;
   }
-  const sprOf = (u) => u.spr && !u.spr.soft ? u.spr : (u.spr = spriteFor(u.m, { design: u.m.kind === 'hero' ? designOf(u.m.cls) : null, mob: u.mob, pet: u.pet }));
+  /** the figure of a unit; its height is corrected once the picture is known (a boar is lower than a wolf of the same size) */
+  const sprOf = (u) => { if (!u.hk && u.spr.ready()) { u.hk = 1; u.h *= u.spr.m.k; } return u.spr; };
   const cellX = (u, gy) => wx(gy + off(u.m)), cellY = (u, gx) => wy(gx + off(u.m)) + TH * (u.sz > 1 ? u.sz * 0.3 : 0.26);
   function place(u, gx, gy) { u.gx = gx; u.gy = gy; u.x = cellX(u, gy); u.y = cellY(u, gx); u.z = 0; }
-  function setRoster(meta) { units = meta.map(makeUnit); traps.clear(); clearFx(); turnU = null; cam.user = null; }
+  function setRoster(meta) { units = meta.map((m, i) => makeUnit(m, i, meta)); for (const u of units) sprOf(u); traps.clear(); clearFx(); turnU = null; cam.user = null; }
   const uname = (m) => (m.kind === 'mob' ? `${m.name}${m.nth != null && m.dup ? '#' + (m.nth + 1) : ''}` : m.name);
-  const setAnim = (u, st) => { u.an = { st, t0: animT }; };
+  const setAnim = (u, st, sup) => { u.an = { st, t0: animT, sup }; };
   function moodOf(u) {
     if (!u.alive) return 'down'; if (CTRL.some((k) => u.sts.has(k))) return 'panic'; if (animT - u.lastHit < 0.6) return u.bigHit ? 'panic' : 'hit';
     if (u.an.st === 'skill') return 'cast'; if (u.an.st === 'attack') return 'focus'; return u.hp / u.m.hpMax < 0.3 ? 'angry' : 'base';
   }
   function applySt(u, ev) { const m = u.sts, e = m.get(ev.k); if (ev.on) { if (e) { if (!ev.u) e.c++; e.n = ev.n || 0; e.d = ev.d || 0; e.at = u.tn; e.b = ev.b; } else m.set(ev.k, { c: 1, n: ev.n || 0, d: ev.d || 0, at: u.tn, b: ev.b }); } else if (e && --e.c <= 0) m.delete(ev.k); }
+  /** not in the middle of its own attack or cast */
+  const calmPose = (u) => (u.an.st !== 'attack' && u.an.st !== 'skill') || animT - u.an.t0 > LAST[u.an.st];
   const faceTo = (u, x) => { if (Math.abs(x - u.x) > 6) u.face = x > u.x ? 1 : -1; };
   /** everybody who is standing still looks at the nearest living enemy */
   function faceFoes(only) { for (const u of only ? [only] : units) { if (!u.alive || u.hidden || u.tw) continue; let b = null, bd = 1e9; for (const f of units) if (f.alive && !f.hidden && f.m.team !== u.m.team) { const d = Math.abs(f.x - u.x) + Math.abs(f.y - u.y); if (d < bd) { bd = d; b = f; } } if (b) faceTo(u, b.x); } }
@@ -83,10 +88,10 @@ export function createStage2D(canvas, term) {
       case 'turn': { const had = p.cur; flushCast(); const u = units[ev.u]; u.tn++; turnU = u; faceFoes(); if (ev.r !== p.round) { p.round = ev.r; p.hooks.onRound && p.hooks.onRound(ev.r); } return had ? 0.2 : 0.08; }
       case 'move': {
         const u = units[ev.u], x0 = u.x, y0 = u.y; u.gx = ev.x; u.gy = ev.y; const x1 = cellX(u, ev.y), y1 = cellY(u, ev.x), cells = Math.hypot((x1 - x0) / TW, (y1 - y0) / TH);
-        const forced = ev.pull || ev.kb; u.tw = { x0, y0, x1, y1, k: 0, d: ev.dash ? 0.17 : ev.kb ? 0.16 : ev.pull ? 0.2 : ev.leap ? 0.3 : 0.26, hop: ev.leap ? 78 + cells * 8 : forced || ev.dash ? 4 : 15, n: ev.leap || forced || ev.dash ? 1 : Math.max(1, Math.round(cells / 1.3)), blur: ev.dash || ev.leap, tilt: forced ? -0.22 : ev.dash ? 0.24 : 0.07 };
+        const forced = ev.pull || ev.kb; const walk = !ev.leap && !forced && !ev.dash; u.tw = { x0, y0, x1, y1, k: 0, d: ev.dash ? 0.17 : ev.kb ? 0.16 : ev.pull ? 0.2 : ev.leap ? 0.34 : Math.min(0.62, 0.17 + cells * 0.095), hop: ev.leap ? 78 + cells * 8 : walk ? 9 : 4, n: walk ? Math.max(1, Math.round(cells)) : 1, how: ev.leap ? 'leap' : ev.dash ? 'dash' : forced ? 'push' : 'walk', blur: ev.dash || ev.leap, tilt: forced ? -0.14 : ev.dash ? 0.1 : 0.035 };
         if (!forced && !ev.retreat) faceTo(u, x1); if (!forced) { setAnim(u, 'move'); kit.puffs(F, x0, y0, ev.dash || ev.leap ? 26 : 15, ['#fff', '#f3e6cf', '#e4d2b4', '#8a7358'], ev.dash || ev.leap ? 7 : 4); }
         if (ev.leap) F.at(0.28, () => { kit.ring(F, x1, y1, 58, PAL.earth, { w: 12, d: 0.35 }); kit.puffs(F, x1, y1, 30, ['#fff', '#f3e6cf', '#e4d2b4', '#8a7358'], 7); F.bump(3); });
-        return ev.pull ? 0.1 : ev.leap ? 0.3 : 0.25;
+        return ev.pull ? 0.1 : ev.leap ? 0.32 : walk ? Math.max(0.25, u.tw.d - 0.04) : 0.25;
       }
       case 'cast': {
         if (ev.x) { const u = units[ev.u], tg = ev.tg.map((i) => units[i]).filter((t) => t && !t.hidden); if (!tg.length) return 0.02; popLabel(ev.n, (EL[ev.el] || EL.none).c, tg[0]); const X = ctxOf(tg[0], tg, ev), [act, o] = recipeFor(ev, false); ACT[act](X, o); return p.burst > 10 ? 0.05 : 0.12; } // 열상 · 격돌, on the unit that takes it
@@ -95,7 +100,7 @@ export function createStage2D(canvas, term) {
         term.line(`R${p.round} ${uname(u.m)} ▸ ${ev.n}${first ? ' → ' + uname(first.m) + (tg.length > 1 ? ` 외 ${tg.length - 1}` : '') : ''}`, '#e8e4d8');
         if (first && !ev.sup && first !== u) faceTo(u, first.x);
         const X = ctxOf(u, tg, ev), far = first ? Math.hypot((first.x - u.x) / TW, (first.y - u.y) / TH) - (first.sz + u.sz) / 2 > 0.65 : false, [act, o] = recipeFor(ev, far, ev.i);
-        if (!ev.pet) { const big = ev.sup || !['slash', 'cross', 'thrust', 'claw', 'bite', 'punch', 'phantom', 'smash', 'whirl', 'scythe', 'drain', 'eclipse', 'bladewave'].includes(act); setAnim(u, big ? 'skill' : 'attack'); const L = Math.hypot(X.to.x - u.x, X.to.y - u.y) || 1; u.lx = first && first !== u ? (first.x - u.x) / (Math.hypot(first.x - u.x, first.y - u.y) || 1) : u.face; u.ly = first && first !== u ? (first.y - u.y) / (Math.hypot(first.x - u.x, first.y - u.y) || 1) : 0; if (L < 1) u.ly = 0; }
+        if (!ev.pet) { const big = ev.sup || !['slash', 'cross', 'thrust', 'claw', 'bite', 'punch', 'phantom', 'smash', 'whirl', 'scythe', 'drain', 'eclipse', 'bladewave'].includes(act); setAnim(u, big ? 'skill' : 'attack', ev.sup); const L = Math.hypot(X.to.x - u.x, X.to.y - u.y) || 1; u.lx = first && first !== u ? (first.x - u.x) / (Math.hypot(first.x - u.x, first.y - u.y) || 1) : u.face; u.ly = first && first !== u ? (first.y - u.y) / (Math.hypot(first.x - u.x, first.y - u.y) || 1) : 0; if (L < 1) u.ly = 0; }
         if (ev.sup || ev.sh !== 'S') markTiles(ev, u, tg, (X.P || PAL.none)[2]);
         F.quality = speed >= 4 ? 0.45 : units.length > 26 ? 0.6 : 1; let w = 0.12; const wind = ev.pet ? 0 : 0.1;
         if (wind) F.at(wind, () => ACT[act](X, o)); else w = ACT[act](X, o);
@@ -103,11 +108,11 @@ export function createStage2D(canvas, term) {
       }
       case 'hit': {
         const t = units[ev.t], a = units[ev.a], c0 = p.cur, back = c0 && a && !ev.x && a.m.team !== c0.team, c = back || ev.x ? null : c0; if (ev.x && c0 && a) { const q = (c0.ex = c0.ex || {})[ev.x] || (c0.ex[ev.x] = { n: 0, d: 0, t: a.m.team }); q.n++; q.d += ev.d; } else if (ev.x && a) term.line(`  ⎿ ${ev.x} −${fmt(ev.d)}`, a.m.team ? '#ff9c8f' : '#9cc4ff'); t.hp = ev.hp; t.sh = ev.sh;
-        if (ev.k === 3) { popNum('빗나감', '#e8edf2', t, { small: 1, rim: '#4a5058' }); if (c) c.miss++; } else if (ev.k === 5) { popNum('면역', '#a9ecff', t, { small: 1, rim: '#1d4a66' }); if (c) c.miss++; }
+        if (ev.k === 3) { popNum('빗나감', '#e8edf2', t, { small: 1, rim: '#4a5058' }); if (c) c.miss++; if (calmPose(t)) setAnim(t, 'dodge'); } else if (ev.k === 5) { popNum('면역', '#a9ecff', t, { small: 1, rim: '#1d4a66' }); if (c) c.miss++; }
         else {
-          t.lastHit = animT; t.bigHit = ev.d > t.m.hpMax * 0.12; if (ev.d > 0) { t.hit = 1; t.hx = a && a !== t ? Math.sign(t.x - a.x) || t.face * -1 : -t.face; if (back || (t.an.st !== 'attack' && t.an.st !== 'skill')) setAnim(t, 'hit'); }
+          t.lastHit = animT; t.bigHit = ev.d > t.m.hpMax * 0.12; if (ev.d > 0) { t.hit = 1; t.hx = a && a !== t ? Math.sign(t.x - a.x) || t.face * -1 : -t.face; if (back || calmPose(t)) setAnim(t, ev.k === 2 ? 'guard' : 'hit'); }
           const P = PAL[ev.el] || PAL.phy, crit = ev.k === 1; hitSpark(F, t.x + (Math.random() - 0.5) * t.w, t.y - t.h * (0.35 + Math.random() * 0.3), ev.el || 'phy', crit, ev.k === 2);
-          popNum((ev.k === 2 ? '🛡' : '') + fmt(ev.d) + (crit ? '!' : ''), ev.k === 2 ? '#d5dde6' : ev.k === 4 ? '#dcb8ff' : crit && (!NUMC[ev.el] || NUMC[ev.el] === '#ffffff') ? '#ffcf2e' : NUMC[ev.el] || '#fff', t, { big: crit || back, rim: ev.k === 2 ? '#46505c' : crit ? '#7a1c08' : P[3] }); if (crit || t.bigHit) F.bump(t.bigHit ? 6 : 3);
+          popNum((ev.k === 2 ? '🛡' : '') + fmt(ev.d) + (crit ? '!' : ''), ev.k === 2 ? '#d5dde6' : ev.k === 4 ? '#dcb8ff' : crit && (!NUMC[ev.el] || NUMC[ev.el] === '#ffffff') ? '#ffcf2e' : NUMC[ev.el] || '#fff', t, { big: crit || back, rim: ev.k === 2 ? '#46505c' : crit ? '#7a1c08' : P[3] }); if (crit || t.bigHit) { F.bump(t.bigHit ? 6 : 3); hype = Math.min(1, hype + (t.bigHit ? 0.35 : 0.12)); }
           if (back) { c0.ctr += ev.d; c0.ctrH++; } else if (c) { c.dmg += ev.d; c.n++; if (crit) c.crit++; if (ev.k === 2) c.block++; }
         }
         p.hooks.onHp && p.hooks.onHp(); return p.burst > 10 ? 0.03 : 0.075;
@@ -124,11 +129,11 @@ export function createStage2D(canvas, term) {
       case 'trap': { trapEv(ev); if (ev.on && !ev.burn) kit.ring(F, wx(ev.y), wy(ev.x), 40, ev.web ? PAL.steel : PAL.fire, { w: 9, d: 0.35 }); return ev.on && !ev.burn ? 0.08 : 0; }
       case 'die': {
         const u = units[ev.u]; if (u.m.sum) { u.alive = false; u.hidden = true; kit.puffs(F, u.x, u.y - u.h * 0.4, 40, ['#fff', '#f2ecff', '#cfc6ff', '#5a4a80'], 9); term.line(`  ○ ${u.m.name} ${ev.fade ? '소멸' : '쓰러짐'}`, '#8f8b80'); return 0.14; }
-        u.alive = false; u.fall = 0.001; u.sts.clear(); term.line(`  ✝ ${uname(u.m)} 쓰러짐`, '#8f8b80'); kit.impact(F, u.x, u.y - u.h * 0.5, 50 + u.w, PAL.gold, 0, 10); F.bump(u.sz > 1 ? 10 : 5); F.at(0.34, () => { kit.puffs(F, u.x, u.y, 32 + u.w * 0.6, ['#fff', '#f3ede6', '#cfc6bd', '#6a6058'], 10); kit.burstParts(F, u.x, u.y - u.h * 0.3, 10, PAL.gold, { sh: 'star', up: 60, s0: 4, s1: 8 }); }); return u.sz > 1 ? 0.5 : 0.24;
+        u.alive = false; u.fall = 0.001; u.sts.clear(); hype = 1; term.line(`  ✝ ${uname(u.m)} 쓰러짐`, '#8f8b80'); kit.impact(F, u.x, u.y - u.h * 0.5, 50 + u.w, PAL.gold, 0, 10); F.bump(u.sz > 1 ? 10 : 5); F.at(0.34, () => { kit.puffs(F, u.x, u.y, 32 + u.w * 0.6, ['#fff', '#f3ede6', '#cfc6bd', '#6a6058'], 10); kit.burstParts(F, u.x, u.y - u.h * 0.3, 10, PAL.gold, { sh: 'star', up: 60, s0: 4, s1: 8 }); }); return u.sz > 1 ? 0.5 : 0.24;
       }
       case 'bar': { const t = units[ev.t]; if (t.hidden) return 0; t.shiftT = 1.4; popNum(`행동 ${Math.round(Math.abs(ev.v) * 100)}% ${ev.v > 0 ? '지연' : '앞당김'}`, ev.v > 0 ? '#ffe1a0' : '#c9f7a0', t, { small: 1, rim: ev.v > 0 ? '#7a3a08' : '#2c5a14' }); let j = p.i; while (j < p.ev.length && !['bar', 'turn', 'cast'].includes(p.ev[j].e)) j++; return p.ev[j] && p.ev[j].e === 'bar' ? 0.08 : 0.4; } // long enough to see the order change
       case 'skip': popNum('행동 불가', '#a9dcff', units[ev.u], { small: 1, rim: '#23405e' }); return 0.24;
-      case 'end': flushCast(); turnU = null; if (ev.w >= 0) for (const u of units) if (u.alive && !u.hidden && u.m.team === ev.w) u.cheer = 1; return 0.3;
+      case 'end': flushCast(); turnU = null; if (ev.w >= 0) { for (const u of units) if (u.alive && !u.hidden && u.m.team === ev.w) u.cheer = 1; hype = 1; if (!CALM) for (let i = 0; i < 90; i++) F.part({ delay: Math.random() * 0.9, x: cam.x + (Math.random() - 0.5) * W / cam.s, y: cam.y - H / 2 / cam.s - 10, vx: (Math.random() - 0.5) * 70, vy: 130 + Math.random() * 150, drag: 0.35, d: 2.6, s: 7, s1: 6, sh: 'leaf', hold: 1, col: [TEAM[ev.w][0], TEAM[ev.w][2], '#ffe27a', '#ffffff'][i % 4] }); } return 0.3;
       default: return 0;
     }
   }
@@ -192,24 +197,43 @@ export function createStage2D(canvas, term) {
 
   /* ── drawing ── */
   function flame(x, y, s, ph) { const f = Math.sin(tAll * 11 + ph) * 0.1 + Math.sin(tAll * 23 + ph * 2) * 0.06; glow(cx, x, y - 8 * s, 62 * s * (1 + f), '#ff9a3a', 0.55); for (const [k, col] of [[1, '#ff6a1f'], [0.66, '#ffb23a'], [0.34, '#fff2b0']]) { cx.fillStyle = col; cx.beginPath(); cx.moveTo(x - 13 * s * k, y); cx.bezierCurveTo(x - 16 * s * k, y - 16 * s * k, x - 5 * s * k, y - 20 * s * k, x + Math.sin(tAll * 9 + ph) * 4 * s, y - 38 * s * k * (1 + f)); cx.bezierCurveTo(x + 6 * s * k, y - 20 * s * k, x + 17 * s * k, y - 14 * s * k, x + 13 * s * k, y); cx.closePath(); cx.fill(); } }
+  /** which picture a unit shows right now, and how it is moved, tilted and squeezed */
+  function poseOf(u, s) {
+    const el = animT - u.an.t0, st = LAST[u.an.st] && el > LAST[u.an.st] ? 'idle' : u.an.st, f = u.face, hero = s.lies, P = { p: 'idle', ox: 0, oy: (u.sz > 1 ? u.sz * TW * 0.12 : 0) - u.z, rot: 0, sx: 1, sy: 1, sk: 0, al: 1, st, el };
+    if (u.fall > 0) { // thrown back, then a character sits down and a monster fades away
+      const k = eo(u.fall), q = cl(u.fall * 2.2); P.p = hero && u.fall > 0.42 ? 'down' : 'hit'; P.oy -= Math.sin(Math.PI * q) * 24; P.ox = -f * 20 * eo(q);
+      if (hero) { P.rot = u.fall > 0.42 ? 0 : -f * 0.3 * q; P.al = 1 - 0.22 * cl((u.fall - 0.7) / 0.3); if (u.fall > 0.42) P.sy = 1 - 0.12 * Math.sin(Math.PI * cl((u.fall - 0.42) / 0.3)); } else { P.rot = -f * 0.85 * k; P.sy = 1 - 0.1 * k; P.al = u.fall < 0.6 ? 1 : 1 - ((u.fall - 0.6) / 0.4) * 0.66; }
+      return P;
+    }
+    const frozen = u.sts.has('freeze'), stun = u.sts.has('stun'), b = CALM ? 0 : Math.sin(tAll * 2.7 + u.seed);
+    if (!frozen && HOVER.has(s.id)) P.oy -= 8 + b * 4;
+    if (u.tw) {
+      const w = u.tw, q = Math.sin(Math.PI * ((w.k * w.n) % 1));
+      if (w.how === 'walk') { P.p = Math.floor(w.k * w.n * 2) % 2 ? 'pass' : 'step'; P.rot = w.tilt * f * Math.sin(w.k * TAU * w.n * 0.5); P.sk = -f * 0.05; } else { P.p = w.how === 'push' ? 'hit' : w.how === 'dash' ? 'strike' : w.k < 0.16 || w.k > 0.86 ? 'wind' : 'step'; P.rot = w.tilt * f; }
+      P.sy = 0.97 + 0.05 * q; P.sx = 1.02 - 0.03 * q;
+    } else if (st === 'attack') {
+      if (el < 0.1) { const q = el / 0.1; P.p = 'wind'; P.ox = -u.lx * 11 * q; P.oy -= u.ly * 6 * q; P.rot = -0.06 * f * q; P.sy = 1 - 0.05 * q; P.sx = 1 + 0.04 * q; } else { const q = el < 0.36 ? eo((el - 0.1) / 0.08) : 1 - eo((el - 0.36) / 0.14), w = el < 0.36 ? lerp(-11, 38, q) : 38 * q; P.p = el < 0.43 ? 'strike' : 'idle'; P.ox = u.lx * w; P.oy += u.ly * w * 0.6; P.rot = f * 0.05 * q; P.sx = 1 + 0.07 * (el < 0.2 ? 1 - (el - 0.1) * 10 : 0); P.smear = el < 0.2 ? 1 - (el - 0.1) * 10 : 0; }
+    } else if (st === 'skill') {
+      const k = el / 0.6; if (hero) P.p = el < 0.07 ? 'wind' : 'cast'; else P.p = el < 0.2 || u.an.sup ? (el < 0.5 ? 'wind' : 'idle') : el < 0.5 ? 'strike' : 'idle';
+      if (k < 0.16) { const q = k / 0.16; P.sy = 1 - 0.09 * q; P.sx = 1 + 0.07 * q; } else { const q = Math.sin(Math.PI * cl((k - 0.16) / 0.84)); P.oy -= 15 * q; P.sy = 1 + 0.06 * q; P.sx = 1 - 0.03 * q; P.rot = -0.035 * f * q; P.aura = q; }
+    } else if (st === 'hit') { const k = 1 - cl(el / 0.3); P.p = 'hit'; P.ox = u.hx * 14 * k + Math.sin(el * 70) * 3 * k; P.rot = u.hx * 0.08 * k; P.sy = 1 - 0.05 * k; } else if (st === 'guard') { const k = 1 - cl(el / 0.34); P.p = 'wind'; P.ox = u.hx * 8 * k + Math.sin(el * 80) * 1.6 * k; P.sy = 1 - 0.07 * k; P.sx = 1 + 0.05 * k; } else if (st === 'dodge') { const q = Math.sin(Math.PI * cl(el / 0.32)); P.p = 'step'; P.ox = -f * 30 * q; P.sk = f * 0.22 * q; P.smear = q * 0.8; } else if (!frozen) { // breathing, cheering
+      P.sy = 1 + b * 0.018; P.sx = 1 - b * 0.012; P.sk = (CALM ? 0 : Math.sin(tAll * 1.35 + u.seed * 2)) * 0.022; if (stun) P.rot = Math.sin(tAll * 3 + u.seed) * 0.06;
+      if (u.cheer && !CALM) { const j = Math.abs(Math.sin(tAll * 5 + u.seed)); P.oy -= j * 20; P.sy *= 1 + 0.05 * j; P.p = hero ? 'cast' : j > 0.45 ? 'step' : 'idle'; }
+    }
+    if (u.born < 1) { const k = u.born; P.sy *= 0.3 + 0.7 * eo(k); P.sx *= 1.3 - 0.3 * eo(k); P.al = cl(k * 3); }
+    if (u.sts.has('stealth')) P.al *= 0.45; if (u.m.clone) P.al *= 0.82; return P;
+  }
   function drawUnitBody(u) {
-    const s = sprOf(u); if (!s.ready()) return; const el = animT - u.an.t0; let ox = 0, oy = -u.z, rot = 0, sx = 1, sy = 1, st = u.an.st, al = 1;
-    if (st === 'attack' && el > 0.42) st = 'idle'; else if (st === 'skill' && el > 0.56) st = 'idle'; else if (st === 'hit' && el > 0.3) st = 'idle';
-    const frozen = u.sts.has('freeze'), stun = u.sts.has('stun') || frozen;
-    if (u.alive && st === 'idle' && !stun) { const b = Math.sin(tAll * 2.7 + u.seed); sy = 1 + b * 0.018; sx = 1 - b * 0.012; if (u.cheer) { const j = Math.abs(Math.sin(tAll * 5 + u.seed)); oy -= j * 18; sy *= 1 + 0.05 * j; } if (u.mob && /bee|ghost|eagle|spirit|fish/.test(s.id || '')) oy -= 5 + b * 4; }
-    if (st === 'attack') { const k = el / 0.42; if (k < 0.24) { const q = k / 0.24; ox = -u.lx * 9 * q; oy -= u.ly * 5 * q; rot = -0.13 * u.face * q; sy = 1 - 0.06 * q; sx = 1 + 0.05 * q; } else { const q = k < 0.46 ? eo((k - 0.24) / 0.22) : 1 - eo((k - 0.46) / 0.54), w = lerp(-9, 34, q); ox = u.lx * w * (k < 0.46 ? 1 : q); oy += u.ly * w * 0.6 * (k < 0.46 ? 1 : q); rot = u.face * 0.2 * q; sx = 1 + 0.06 * q; } }
-    if (st === 'skill') { const k = el / 0.56; if (k < 0.22) { const q = k / 0.22; sy = 1 - 0.1 * q; sx = 1 + 0.08 * q; } else { const q = Math.sin(Math.PI * cl((k - 0.22) / 0.78)); oy -= 17 * q; sy = 1 + 0.08 * q; sx = 1 - 0.04 * q; rot = -0.05 * u.face * q; } }
-    if (st === 'hit') { const k = 1 - cl(el / 0.3); ox = u.hx * 11 * k + Math.sin(el * 70) * 3 * k; rot = u.hx * 0.13 * k; sy = 1 - 0.05 * k; }
-    if (u.tw) { const q = Math.sin(Math.PI * ((u.tw.k * u.tw.n) % 1)); rot += u.tw.tilt * u.face * (u.tw.n > 1 ? Math.sin(u.tw.k * TAU * u.tw.n * 0.5) : 1); sy *= 0.96 + 0.08 * q; }
-    if (stun && u.alive) rot += Math.sin(tAll * 3 + u.seed) * (frozen ? 0 : 0.05);
-    if (u.fall > 0) { const k = eo(u.fall); rot = -u.face * 1.35 * k; oy += -Math.sin(Math.PI * cl(u.fall * 1.3)) * 22; ox -= u.face * 14 * k; al = u.fall < 0.7 ? 1 : 1 - (u.fall - 0.7) / 0.3 * 0.62; }
-    if (u.born < 1) { const k = u.born; sy *= 0.3 + 0.7 * eo(k); sx *= 1.3 - 0.3 * eo(k); al = cl(k * 3); }
-    if (u.sts.has('stealth')) al *= 0.45;
-    const sc = u.h / s.h, flip = (u.face > 0) !== s.right, D0 = (img, a, dx = 0, dy = 0) => { if (a <= 0.01) return; cx.save(); cx.globalAlpha = a; cx.translate(u.x + ox + dx, u.y + oy + dy); cx.rotate(rot); cx.scale((flip ? -1 : 1) * sx * sc, sy * sc); cx.drawImage(img, -s.fx, -s.fy); cx.restore(); };
-    if (u.tw && u.tw.blur) for (let i = 1; i < 4; i++) { const k = u.tw.k - i * 0.13; if (k < 0) continue; const e = k * k * (3 - 2 * k), px = lerp(u.tw.x0, u.tw.x1, e), py = lerp(u.tw.y0, u.tw.y1, e) - Math.sin(Math.PI * k) * u.tw.hop; D0(s.variant(TEAM[u.m.team][0]), 0.34 - i * 0.08, px - u.x, py - (u.y - u.z)); }
-    if (st === 'skill' && u.alive) { const q = Math.sin(Math.PI * cl(el / 0.56)); D0(s.variant('#ffffff'), 0.4 * q, 0, 0); cx.save(); cx.globalCompositeOperation = 'lighter'; for (const [a, b] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) D0(s.variant(TEAM[u.m.team][2]), 0.22 * q, a, b); cx.restore(); }
-    D0(u.fall > 0.55 ? s.variant('gray') : s.base, al); if (u.hit > 0) D0(s.variant('#ffffff'), 0.85 * u.hit * u.hit * al); if (frozen) D0(s.variant('#7fd6ff'), 0.5); else if (u.sts.has('stun')) D0(s.variant('#ffe27a'), 0.12); if (u.sts.has('frenzy') || u.sts.has('taunt')) D0(s.variant('#ff3a2a'), 0.1 + 0.08 * Math.sin(tAll * 9));
-    u.ox = ox; u.oy = oy;
+    const s = sprOf(u); if (!s.ready()) return; const P = poseOf(u, s), i = s.pose(P.p), T = TEAM[u.m.team], frozen = u.sts.has('freeze'), rich = units.length < 30;
+    if (i !== u.pi) { u.pp = u.pi; u.pi = i; u.pt = animT; if (u.tw && u.tw.how === 'walk' && P.p === 'step' && rich && !CALM) F.part({ x: u.x - u.face * 8, y: u.y, vx: -u.face * 30, vy: -14, drag: 4, d: 0.34, s: 5, s1: 9, sh: 'puff', col: 'rgba(240,226,200,.75)', a: 0.7, ground: 1 }); }
+    const pt = Math.max(0, animT - u.pt), pop = CALM || u.pp < 0 ? 0 : Math.exp(-pt * 15) * Math.sin(pt * 42 + 0.9) * 0.055, sc = u.h / s.m.H, dir = (u.face > 0) !== s.right ? -1 : 1;
+    const D0 = (j, col, a, dx = 0, dy = 0) => { if (a <= 0.01) return; cx.save(); cx.globalAlpha = a; cx.translate(u.x + P.ox + dx, u.y + P.oy + dy); cx.rotate(P.rot); if (P.sk) cx.transform(1, 0, P.sk, 1, 0, 0); cx.scale(dir * P.sx * (1 + pop) * sc, P.sy * (1 - pop) * sc); s.draw(cx, j, col); cx.restore(); };
+    if (u.tw && u.tw.blur) for (let q = 1; q < 4; q++) { const k = u.tw.k - q * 0.13; if (k < 0) continue; const e = k * k * (3 - 2 * k), px = lerp(u.tw.x0, u.tw.x1, e), py = lerp(u.tw.y0, u.tw.y1, e) - Math.sin(Math.PI * k) * u.tw.hop; D0(i, T[0], 0.34 - q * 0.08, px - u.x, py - (u.y - u.z)); }
+    if (P.smear > 0.02 && rich) for (const q of [1, 2]) D0(i, T[2], P.smear * (0.42 - q * 0.13), -(P.st === 'dodge' ? P.ox * 0.45 : u.lx * 17) * q, -(P.st === 'dodge' ? 0 : u.ly * 10) * q);
+    if (P.aura && u.alive) { const q = P.aura; cx.save(); cx.globalCompositeOperation = 'lighter'; for (const [a, b] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) D0(i, T[2], 0.22 * q, a, b); cx.restore(); }
+    if (pt < 0.06 && u.pp >= 0 && rich && !CALM) D0(u.pp, null, P.al * 0.55 * (1 - pt / 0.06)); // the last pose lingers for a moment
+    D0(i, u.fall > 0.55 ? 'gray' : null, P.al); if (u.m.clone) D0(i, '#7fc4ff', 0.3);
+    if (P.aura) D0(i, '#ffffff', 0.26 * P.aura); if (u.hit > 0) D0(i, '#ffffff', 0.85 * u.hit * u.hit * P.al); if (frozen) D0(i, '#7fd6ff', 0.5); else if (u.sts.has('stun')) D0(i, '#ffe27a', 0.12); if (u.sts.has('frenzy') || u.sts.has('taunt')) D0(i, '#ff3a2a', 0.1 + 0.08 * Math.sin(tAll * 9));
   }
   /** effects that stay while a status lasts */
   function drawStatus(u) {
@@ -259,6 +283,15 @@ export function createStage2D(canvas, term) {
     }
     cx.globalAlpha = 1;
   }
+  let puffCv = null; // soft blot of a cloud's shadow
+  function sky() { // cloud shadows drift over open grounds, now and then birds cross
+    const k = ground.key; if (CALM || k === 'lava') return; if (!puffCv) { puffCv = document.createElement('canvas'); puffCv.width = puffCv.height = 128; const c = puffCv.getContext('2d'), g = c.createRadialGradient(64, 64, 6, 64, 64, 64); g.addColorStop(0, 'rgba(24,22,60,1)'); g.addColorStop(0.6, 'rgba(24,22,60,.75)'); g.addColorStop(1, 'rgba(24,22,60,0)'); c.fillStyle = g; c.fillRect(0, 0, 128, 128); }
+    cx.globalAlpha = k === 'colosseum' ? 0.07 : 0.1; for (let i = 0; i < 4; i++) { const span = AREA.w + 1100, x = AREA.x0 - 550 + ((tAll * (16 + i * 3) + i * 977) % span), y = AREA.y0 + 260 + i * 430 + Math.sin(i * 7) * 90; for (const [dx, dy, w, h] of [[0, 0, 620, 250], [190, -50, 430, 200], [-210, 30, 400, 170]]) cx.drawImage(puffCv, x + dx - w / 2, y + dy - h / 2, w, h); } cx.globalAlpha = 1;
+  }
+  function birds() {
+    const k = ground.key; if (CALM || k === 'lava' || k === 'moon') return; const T = tAll % 19, L = Math.floor(tAll / 19); if (T > 9) return; const left = L % 2, y0 = AREA.y0 + 420 + ((L * 373) % 900);
+    for (let i = 0; i < 4; i++) { const q = T / 9, x = (left ? 1 - q : q) * (AREA.w + 300) + AREA.x0 - 150 + (left ? 1 : -1) * i * 34, y = y0 - q * 160 + Math.abs(i - 1) * 24 + Math.sin(tAll * 2 + i) * 6, f = Math.sin(tAll * 13 + i * 1.3) * 7; cx.fillStyle = 'rgba(20,14,30,.13)'; cx.beginPath(); cx.ellipse(x, y + 150, 10, 4, 0, 0, TAU); cx.fill(); cx.lineCap = 'round'; for (const [lw, col] of [[6, '#3a2c34'], [3, '#ffffff']]) { cx.strokeStyle = col; cx.lineWidth = lw; cx.beginPath(); cx.moveTo(x - 11, y - f); cx.quadraticCurveTo(x - 4, y - f * 0.2 - 3, x, y); cx.quadraticCurveTo(x + 4, y - f * 0.2 - 3, x + 11, y - f); cx.stroke(); } }
+  }
   function ambience(dt) {
     const k = ground.key, want = CALM ? 0 : k === 'colosseum' || k === 'duel' || k === 'desert' ? 14 : 34; while (motes.length < want) motes.push({ x: AREA.x0 + Math.random() * AREA.w, y: AREA.y0 + Math.random() * AREA.h, p: Math.random() * 9, s: 0.6 + Math.random() }); if (motes.length > want) motes.length = want;
     for (const m of motes) { const vy = k === 'snow' ? 46 : k === 'lava' ? -34 : k === 'moon' ? -5 : 15; m.y += vy * m.s * dt; m.x += Math.sin(tAll * 0.9 + m.p) * 16 * dt + (k === 'forest' || k === 'stone' ? 13 * dt : 0); if (m.y > AREA.y0 + AREA.h) m.y = AREA.y0; if (m.y < AREA.y0) m.y = AREA.y0 + AREA.h; if (m.x > AREA.x0 + AREA.w) m.x = AREA.x0;
@@ -274,10 +307,10 @@ export function createStage2D(canvas, term) {
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over'; cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; const k = cam.s * D, sk = CALM ? 0 : F.shake * 0.8, qx = (Math.random() - 0.5) * sk, qy = (Math.random() - 0.5) * sk;
     cx.setTransform(k, 0, 0, k, (W / 2 - cam.x * cam.s + qx) * D, (H / 2 - cam.y * cam.s + qy) * D);
     // only the visible part of the ground picture
-    { const vx = cam.x - W / 2 / cam.s - 12, vy = cam.y - H / 2 / cam.s - 12, vw = W / cam.s + 24, vh = H / cam.s + 24, G = ground.scale; cx.fillStyle = '#2a2320'; cx.fillRect(vx, vy, vw, vh); const x0 = Math.max(AREA.x0, vx), y0 = Math.max(AREA.y0, vy), x1 = Math.min(AREA.x0 + AREA.w, vx + vw), y1 = Math.min(AREA.y0 + AREA.h, vy + vh); if (x1 > x0 && y1 > y0) cx.drawImage(ground.cv, (x0 - AREA.x0) * G, (y0 - AREA.y0) * G, (x1 - x0) * G, (y1 - y0) * G, x0, y0, x1 - x0, y1 - y0); }
+    { const vx = cam.x - W / 2 / cam.s - 12, vy = cam.y - H / 2 / cam.s - 12, vw = W / cam.s + 24, vh = H / cam.s + 24, G = ground.scale; cx.fillStyle = '#2a2320'; cx.fillRect(vx, vy, vw, vh); const x0 = Math.max(AREA.x0, vx), y0 = Math.max(AREA.y0, vy), x1 = Math.min(AREA.x0 + AREA.w, vx + vw), y1 = Math.min(AREA.y0 + AREA.h, vy + vh); cx.imageSmoothingQuality = 'low'; /* 'high' shrinks the whole 7-megapixel ground anew in every frame */ if (x1 > x0 && y1 > y0) cx.drawImage(ground.cv, (x0 - AREA.x0) * G, (y0 - AREA.y0) * G, (x1 - x0) * G, (y1 - y0) * G, x0, y0, x1 - x0, y1 - y0); cx.imageSmoothingQuality = 'high'; }
     term.draw(tAll); cx.drawImage(term.canvas, SCREEN.x, SCREEN.y, SCREEN.w, SCREEN.h);
-    for (const l of ground.lights) { if (l.k === 'fire') flame(l.x, l.y, l.s, l.x); else if (l.k === 'glow') glow(cx, l.x, l.y, 40 * l.s, l.c, 0.42 + 0.12 * Math.sin(tAll * 2.2 + l.x)); else if (l.k === 'lava') { const q = (tAll * 0.6 + l.p) % 1; cx.fillStyle = '#ffd98a'; cx.beginPath(); cx.arc(l.x + Math.sin(l.p) * 40, l.y + Math.cos(l.p) * 12, 7 * Math.sin(Math.PI * q), 0, TAU); cx.fill(); } else if (l.k === 'cheer') { const j = Math.max(0, Math.sin(tAll * 5 + l.p)); cx.strokeStyle = l.c; cx.lineWidth = 4; cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(l.x - 6, l.y + 5); cx.lineTo(l.x - 9, l.y - 6 * j); cx.moveTo(l.x + 6, l.y + 5); cx.lineTo(l.x + 9, l.y - 6 * j); cx.stroke(); } }
-    ambience(dt);
+    for (const l of ground.lights) { if (l.k === 'fire') flame(l.x, l.y, l.s, l.x); else if (l.k === 'glow') glow(cx, l.x, l.y, 40 * l.s, l.c, 0.42 + 0.12 * Math.sin(tAll * 2.2 + l.x)); else if (l.k === 'lava') { const q = (tAll * 0.6 + l.p) % 1; cx.fillStyle = '#ffd98a'; cx.beginPath(); cx.arc(l.x + Math.sin(l.p) * 40, l.y + Math.cos(l.p) * 12, 7 * Math.sin(Math.PI * q), 0, TAU); cx.fill(); } else if (l.k === 'banner') waveBanner(cx, l, CALM ? 0 : tAll); else if (l.k === 'cheer') { const j = Math.max(0, Math.sin(tAll * (5 + hype * 6) + l.p)) * (0.6 + hype * 1.5); cx.strokeStyle = l.c; cx.lineWidth = 4; cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(l.x - 6, l.y + 5); cx.lineTo(l.x - 9, l.y - 6 * j); cx.moveTo(l.x + 6, l.y + 5); cx.lineTo(l.x + 9, l.y - 6 * j); cx.stroke(); } }
+    sky(); ambience(dt); hype = Math.max(0, hype - dt * 0.45);
     if (ground.night || F.dimV > 0.01) { cx.fillStyle = ground.key === 'lava' ? `rgba(30,6,10,${ground.night * 0.6 + F.dimV * 0.42})` : `rgba(12,12,44,${ground.night * 0.6 + F.dimV * 0.42})`; cx.fillRect(AREA.x0, AREA.y0, AREA.w, AREA.h); }
     for (let i = tiles.length - 1; i >= 0; i--) { const t = tiles[i]; t.t += a; if (t.t > 0.6) { tiles.splice(i, 1); continue; } const q = t.t < 0.12 ? t.t / 0.12 : 1 - (t.t - 0.12) / 0.48; cx.globalAlpha = 0.36 * q; cx.fillStyle = t.c; cx.fillRect(t.x + 2, t.y + 2, TW - 4, TH - 4); cx.globalAlpha = 0.9 * q; cx.strokeStyle = t.c; cx.lineWidth = 2.4; cx.strokeRect(t.x + 3, t.y + 3, TW - 6, TH - 6); cx.globalAlpha = 1; }
     for (const t of traps.values()) if (t.burn) { cx.globalAlpha = 0.5 + 0.12 * Math.sin(tAll * 6 + t.ph); cx.fillStyle = '#ff6a1f'; cx.beginPath(); cx.roundRect(t.x - TW / 2 + 3, t.y - TH / 2 + 3, TW - 6, TH - 6, 8); cx.fill(); cx.globalAlpha = 1; flame(t.x - 13, t.y + 6, 0.52, t.ph); flame(t.x + 12, t.y + 13, 0.46, t.ph + 2); } else if (t.web) { cx.strokeStyle = 'rgba(240,246,255,.9)'; cx.lineWidth = 1.8; for (let i = 0; i < 8; i++) { const q = (i / 8) * TAU; cx.beginPath(); cx.moveTo(t.x, t.y); cx.lineTo(t.x + Math.cos(q) * 30, t.y + Math.sin(q) * 22); cx.stroke(); } for (const r of [0.35, 0.65, 0.95]) { cx.beginPath(); for (let i = 0; i <= 8; i++) { const q = (i / 8) * TAU; cx.lineTo(t.x + Math.cos(q) * 28 * r, t.y + Math.sin(q) * 21 * r); } cx.stroke(); } }
@@ -287,7 +320,7 @@ export function createStage2D(canvas, term) {
     for (const u of L) { const T = TEAM[u.m.team], rx = u.sz > 1 ? u.sz * TW * 0.46 : u.m.kind === 'pet' || u.m.sum ? 20 : 26, z = 1 - Math.min(0.4, u.z / 200); if (u.alive) { cx.beginPath(); cx.ellipse(u.x, u.y, rx + 3, (rx + 3) * 0.5, 0, 0, TAU); cx.fillStyle = T[0] + '55'; cx.fill(); cx.strokeStyle = T[1]; cx.lineWidth = 4.4; cx.stroke(); cx.strokeStyle = u === turnU ? '#ffe27a' : T[0]; cx.lineWidth = 2.4; cx.stroke(); } cx.fillStyle = 'rgba(20,10,24,.34)'; cx.beginPath(); cx.ellipse(u.x, u.y, rx * 0.92 * z, rx * 0.4 * z, 0, 0, TAU); cx.fill(); if (u === turnU && u.alive) { const r = rx + 11 + Math.sin(tAll * 7) * 2; cx.strokeStyle = 'rgba(255,226,122,.85)'; cx.lineWidth = 3; cx.setLineDash([12, 9]); cx.lineDashOffset = -tAll * 34; cx.beginPath(); cx.ellipse(u.x, u.y, r, r * 0.5, 0, 0, TAU); cx.stroke(); cx.setLineDash([]); } }
     const mines = [...traps.values()].filter((t) => !t.burn && !t.web); let mi = 0; mines.sort((p, q) => p.y - q.y); const mine = (t) => { const y = t.y - 12 + Math.sin(tAll * 4 + t.ph) * 4; glow(cx, t.x, y, 34, '#ff7a1f', 0.7); cx.fillStyle = '#ff8a3c'; cx.strokeStyle = '#8c2410'; cx.lineWidth = 2.6; cx.beginPath(); cx.arc(t.x, y, 11, 0, TAU); cx.fill(); cx.stroke(); cx.fillStyle = '#ffe08a'; cx.beginPath(); cx.arc(t.x - 3, y - 3, 5, 0, TAU); cx.fill(); cx.fillStyle = '#5a1a10'; cx.fillRect(t.x - 5, y - 1, 3, 4); cx.fillRect(t.x + 2, y - 1, 3, 4); };
     for (const u of L) { while (mi < mines.length && mines[mi].y < u.y) mine(mines[mi++]); drawUnitBody(u); drawStatus(u); } while (mi < mines.length) mine(mines[mi++]);
-    F.draw(cx, 'a');
+    F.draw(cx, 'a'); birds();
     const q = Math.max(1, Math.min(1.75, 0.95 / cam.s)); for (const u of L) drawBar(u, q);
     cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.lineJoin = 'round';
     for (let i = labels.length - 1; i >= 0; i--) { const n = labels[i]; n.t += a; if (n.t > 1) { labels.splice(i, 1); continue; } const s = q * (n.t < 0.12 ? 0.6 + (n.t / 0.12) * 0.4 : 1); cx.globalAlpha = n.t < 0.75 ? 1 : (1 - n.t) / 0.25; cx.font = `800 ${16 * s}px ${SANS}`; const w = cx.measureText(n.text).width + 24 * s, y = n.y - 8 * q - n.t * 8; cx.fillStyle = 'rgba(26,18,20,.88)'; cx.strokeStyle = n.col; cx.lineWidth = 2.2 * s; cx.beginPath(); cx.roundRect(n.x - w / 2, y - 14 * s, w, 27 * s, 8 * s); cx.fill(); cx.stroke(); cx.fillStyle = '#fff'; cx.fillText(n.text, n.x, y + 0.5 * s); cx.globalAlpha = 1; }
@@ -308,7 +341,7 @@ export function createStage2D(canvas, term) {
     term, setActive(v) { active = !!v; wake(); if (active) { term.dirty = true; resize(); snap = true; } }, setRoster, setGround(key) { ground = paintGround(key); motes.length = 0; }, setTopView() {}, isTopView: () => false, refreshModels() {},
     play: startReplay, stop() { play = null; turnU = null; clearFx(); }, setSpeed(v) { speed = v; }, setPaused(v) { paused = v; }, isPaused: () => paused, isPlaying: () => !!(play && !play.done), skip() { if (!play || play.done) return; seek(play.ev.length); }, seek, stepAction,
     pos: () => (play ? { i: play.i, n: play.ev.length, round: play.round, done: play.done } : null),
-    live: () => units.map((u) => ({ m: u.m, d: u.m.kind === 'hero' ? designOf(u.m.cls) : null, mood: moodOf(u), hp: u.hp, sh: u.sh, alive: u.alive, hidden: u.hidden, x: u.gx, y: u.gy, sts: [...u.sts].sort((a, b) => stOrder(a) - stOrder(b)).map(([k, e]) => ({ k, n: e.n, b: e.b, left: e.d ? Math.max(1, e.at + e.d - u.tn) : 0 })) })),
+    live: () => units.map((u) => ({ m: u.m, mood: moodOf(u), hp: u.hp, sh: u.sh, alive: u.alive, hidden: u.hidden, x: u.gx, y: u.gy, sts: [...u.sts].sort((a, b) => stOrder(a) - stOrder(b)).map(([k, e]) => ({ k, n: e.n, b: e.b, left: e.d ? Math.max(1, e.at + e.d - u.tn) : 0 })) })),
     teamHp() { const o = [[0, 0], [0, 0]]; for (const u of units) { if (u.m.pet) continue; o[u.m.team][0] += Math.max(0, u.hp); o[u.m.team][1] += u.m.hpMax; } return o; },
     resetView() { cam.user = null; }, zoom(f) { const c = cam.user || { x: cam.x, y: cam.y, s: cam.s }; cam.user = { x: c.x, y: c.y, s: Math.max(0.25, Math.min(3.2, c.s / f)) }; },
     /** test hook: run one effect by hand, advance without the clock */

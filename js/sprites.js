@@ -309,26 +309,3 @@ export class SheetSprite {
 }
 const tierOf = (cls) => { const c = CLASSES.find((x) => x.key === cls); return c ? c.tier : 1; };
 export const sheetSpriteFor = (cls, px) => { const d = designOf(cls); return d && sheet(d) ? new SheetSprite(d, tierOf(cls), px) : null; };
-
-/** one-off avatar render used by UI cards */
-export function renderAvatar(canvas, unit, mob, t = 0) {
-  const ctx = canvas.getContext('2d');
-  if (unit.kind === 'pet') { if (mob) drawPet(ctx, canvas.width, canvas.height, mob); return; }
-  if (unit.kind === 'mob') { if (mob) drawMob(ctx, canvas.width, canvas.height, mob); return; }
-  // heroes: the idle (대기) frames of the SD class sheet, mirrored to face right like the rest of the UI
-  const d = designOf(unit.cls), m = d && sheet(d), atlas = m && sheetImg(d, m.atlas.f);
-  if (atlas) {
-    const fr = m.anim.idle, [x, y, w, h, ax, ay] = fr[Math.floor(t * 7) % fr.length];
-    const W = canvas.width, H = canvas.height, wide = Math.max(...fr.map((f) => Math.max(f[4], f[2] - f[4]))) * 2;
-    const s = Math.min((H * 0.8) / m.charH, W / wide);
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.imageSmoothingQuality = 'high';
-    ctx.translate(W, 0); ctx.scale(-1, 1);
-    ctx.drawImage(atlas, x, y, w, h, W / 2 - ax * s, H * 0.96 - ay * s, w * s, h * s);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    return;
-  }
-  const key = unit.cls + '|' + (unit.name || '');
-  let sp = canvas._sprite;
-  if (!sp || canvas._key !== key) { sp = new HeroSprite(unit.cls, unit.name || '', 200); canvas._sprite = sp; canvas._key = key; }
-  sp.draw(t, {}, canvas);
-}
