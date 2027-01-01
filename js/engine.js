@@ -791,14 +791,14 @@ export function simulate(P, seed, log) {
   /** the next turn is set when this one starts, from the SPD of that moment (game data: after the start-of-turn effects,
    *  before the casts). A slow that runs out at the end of this turn has therefore still lengthened the wait, and an SPD
    *  buff cast now counts from the next turn on */
-  function clock(u) { u.ivl = interval(u); u.next += u.ivl; B.timed = u; }
+  function clock(u) { u.ivl = interval(u); u.next += u.ivl; B.timed = u; if (ev) ev.push({ e: 'clk', c: [[u.id, u.next, u.ivl]] }); } // 'clk' (unit, next turn, interval): the arena's order bar
   /** action delay (v > 0) / advance (v < 0), as a part of the unit's current interval; a unit can be delayed by at most
    *  80% between two of its own turns */
   function shiftTurn(t, v) {
     if (v > 0) { v = Math.min(v, Math.max(0, 0.8 - (t.delayed || 0))); t.delayed = (t.delayed || 0) + v; }
     if (Math.abs(v) < 1e-9) return;
     t.next += v * (t.ivl || interval(t));
-    if (ev) ev.push({ e: 'bar', t: t.id, v });
+    if (ev) ev.push({ e: 'bar', t: t.id, v, n: t.next });
   }
   const free = (x, y) => x >= 0 && y >= 0 && x < W && y < H && occ[y * W + x] < 0;
   /* unit footprints: large monsters stand on 2×2 or 3×3 cells */
@@ -1786,7 +1786,7 @@ export function simulate(P, seed, log) {
     p.ivl = interval(p); p.next = B.now + p.ivl;
     // "cooldown resets upon materialization" / once-per-materialization skills start ready again
     p.cds = p.skills.map((k) => (k.s.zi ? 0 : k.init));
-    if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y });
+    if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y, n: p.next, iv: p.ivl });
   }
   /* ── summons (FightHitSummon, game data) ── */
   /** [sideways, forward] from the caster: our team faces +y, the other side faces −y */
@@ -1813,7 +1813,7 @@ export function simulate(P, seed, log) {
     p.cds = p.skills.map((k) => k.init);
     // SummonImmediateRound: it acts right after the caster's turn, then on its own SPD clock
     p.ivl = interval(p); p.next = B.now + (sm.imm ? 1e-6 * (1 + p.slot) : p.ivl);
-    if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y, sum: 1, hp: p.hpMax, owner: o.id });
+    if (ev) ev.push({ e: 'spawn', u: p.id, x: p.x, y: p.y, sum: 1, hp: p.hpMax, owner: o.id, n: p.next, iv: p.ivl });
     if (sm.stealth) addStatus(p, { k: 'stealth', exp: 1e9, buff: true, nd: 1 });
     const oc = o.ch;
     if (oc && oc.sumAtk) addStatus(p, { k: 'atkUp', v: p.atk * oc.sumAtk + (oc.sumAtkF || 0), exp: 1e9, buff: true, nd: 1 });
@@ -2613,6 +2613,7 @@ export function simulate(P, seed, log) {
   }
   /* ── main loop ── */
   for (const u of U) { u.ivl = interval(u); u.next = u.ivl * (1 + rnd() * 1e-6); }
+  if (ev) ev.push({ e: 'clk', c: U.filter((u) => u.alive).map((u) => [u.id, u.next, u.ivl]) });
   let acted = 0, roundSize = aliveCount[0] + aliveCount[1], guard = 0;
   let timeout = false;
   while (!B.over) {

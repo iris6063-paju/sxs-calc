@@ -392,9 +392,10 @@ export function createStage(canvas, sharedTerm) {
   const nums = Array.from({ length: 44 }, () => { const t = textTexture(256, 96); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.tex, transparent: true, depthTest: false, toneMapped: false })); s.visible = false; s.renderOrder = 9; fxG.add(s); return { t, s, life: 0 }; });
   let numI = 0;
   function popNum(text, color, pos, big) {
-    const n = nums[numI++ % nums.length], c = n.t.ctx;
-    c.clearRect(0, 0, 256, 96); c.font = `900 ${big ? 60 : 46}px ${SANS}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 10; c.strokeStyle = 'rgba(25,18,14,.95)'; c.strokeText(text, 128, 50); c.fillStyle = color; c.fillText(text, 128, 50);
-    n.t.tex.needsUpdate = true; n.s.visible = true; n.life = 1; n.s.position.copy(pos); n.s.position.x += (Math.random() - 0.5) * 0.7; n.s.position.y += Math.random() * 0.35; n.sc = big ? 2.5 : 1.9;
+    const n = nums[numI++ % nums.length], c = n.t.ctx, px = big ? 60 : 46;
+    c.clearRect(0, 0, 256, 96); c.font = `900 ${px}px ${SANS}`; const k = Math.max(1, c.measureText(text).width / 236); if (k > 1) c.font = `900 ${px / k}px ${SANS}`; // a long text is drawn smaller on a larger card
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 10; c.strokeStyle = 'rgba(25,18,14,.95)'; c.strokeText(text, 128, 50); c.fillStyle = color; c.fillText(text, 128, 50);
+    n.t.tex.needsUpdate = true; n.s.visible = true; n.life = 1; n.s.position.copy(pos); n.s.position.x += (Math.random() - 0.5) * 0.7; n.s.position.y += Math.random() * 0.35; n.sc = (big ? 2.5 : 1.9) * k;
   }
   const labels = Array.from({ length: 5 }, () => { const t = textTexture(512, 96); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.tex, transparent: true, depthTest: false, toneMapped: false })); s.visible = false; s.renderOrder = 8; s.scale.set(3.4, 0.64, 1); fxG.add(s); return { t, s, life: 0 }; });
   let labI = 0;

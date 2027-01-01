@@ -4,6 +4,7 @@ import { MOB, PET } from './engine.js';
 import { EL } from './sprites.js';
 import { designOf } from './sheets.js';
 import { ST_SHORT, stOrder } from './status.js';
+import { clockEv, seedClock, upcoming } from './order.js';
 import { TW, TH, SQ, PAL, FX, ACT, recipeFor, hitSpark, glow, kit } from './fx2d.js';
 import { paintGround, AREA, SCREEN, BX, BY } from './bg2d.js';
 import { loadIndex, spriteFor, refreshFallbacks } from './art2d.js';
@@ -28,7 +29,7 @@ export function createStage2D(canvas, term) {
   /* ── units ── */
   function makeUnit(m, i) {
     const mob = m.kind === 'mob' ? MOB.get(m.key) : null, pet = m.kind === 'pet' ? PET.get(m.petId) : null, sz = m.sz || 1;
-    const u = { m, i, mob, pet, sz, hp: m.hpMax, sh: 0, alive: !m.out, hidden: !!m.out, sts: new Map(), tn: 0, gx: m.x, gy: m.y, h: bodyH(m, mob), w: sz * TW * 0.42, hit: 0, hx: 0, lastHit: -9, bigHit: false, an: { st: 'idle', t0: 0 }, face: m.team ? -1 : 1, tw: null, fall: 0, born: 1, seed: i * 1.7, hpV: m.hpMax, lx: 1, ly: 0 };
+    const u = { m, i, mob, pet, sz, hp: m.hpMax, sh: 0, alive: !m.out, hidden: !!m.out, sts: new Map(), tn: 0, gx: m.x, gy: m.y, h: bodyH(m, mob), w: sz * TW * 0.42, hit: 0, hx: 0, lastHit: -9, bigHit: false, an: { st: 'idle', t0: 0 }, face: m.team ? -1 : 1, tw: null, fall: 0, born: 1, seed: i * 1.7, hpV: m.hpMax, lx: 1, ly: 0, nx: null, iv: 0, shift: 0, shiftT: 0 };
     place(u, m.x, m.y); return u;
   }
   const sprOf = (u) => u.spr && !u.spr.soft ? u.spr : (u.spr = spriteFor(u.m, { design: u.m.kind === 'hero' ? designOf(u.m.cls) : null, mob: u.mob, pet: u.pet }));
@@ -77,7 +78,7 @@ export function createStage2D(canvas, term) {
     if (c.ctr) term.line(`  ↩ 반격 ${c.ctrN.size ? [...c.ctrN].join(', ') + ' ' : ''}−${fmt(c.ctr)}${c.ctrH > 1 ? ` (${c.ctrH}회)` : ''}`, c.team ? '#9cc4ff' : '#ff9c8f');
   }
   function doEvent(ev) {
-    const p = play;
+    const p = play; clockEv(units, ev);
     switch (ev.e) {
       case 'turn': { const had = p.cur; flushCast(); const u = units[ev.u]; u.tn++; turnU = u; faceFoes(); if (ev.r !== p.round) { p.round = ev.r; p.hooks.onRound && p.hooks.onRound(ev.r); } return had ? 0.2 : 0.08; }
       case 'move': {
@@ -125,7 +126,7 @@ export function createStage2D(canvas, term) {
         const u = units[ev.u]; if (u.m.sum) { u.alive = false; u.hidden = true; kit.puffs(F, u.x, u.y - u.h * 0.4, 40, ['#fff', '#f2ecff', '#cfc6ff', '#5a4a80'], 9); term.line(`  ○ ${u.m.name} ${ev.fade ? '소멸' : '쓰러짐'}`, '#8f8b80'); return 0.14; }
         u.alive = false; u.fall = 0.001; u.sts.clear(); term.line(`  ✝ ${uname(u.m)} 쓰러짐`, '#8f8b80'); kit.impact(F, u.x, u.y - u.h * 0.5, 50 + u.w, PAL.gold, 0, 10); F.bump(u.sz > 1 ? 10 : 5); F.at(0.34, () => { kit.puffs(F, u.x, u.y, 32 + u.w * 0.6, ['#fff', '#f3ede6', '#cfc6bd', '#6a6058'], 10); kit.burstParts(F, u.x, u.y - u.h * 0.3, 10, PAL.gold, { sh: 'star', up: 60, s0: 4, s1: 8 }); }); return u.sz > 1 ? 0.5 : 0.24;
       }
-      case 'bar': { const t = units[ev.t]; if (t.hidden) return 0; popNum(`행동 ${Math.round(Math.abs(ev.v) * 100)}% ${ev.v > 0 ? '지연' : '앞당김'}`, ev.v > 0 ? '#ffe1a0' : '#c9f7a0', t, { small: 1, rim: ev.v > 0 ? '#7a3a08' : '#2c5a14' }); return 0.1; }
+      case 'bar': { const t = units[ev.t]; if (t.hidden) return 0; t.shiftT = 1.4; popNum(`행동 ${Math.round(Math.abs(ev.v) * 100)}% ${ev.v > 0 ? '지연' : '앞당김'}`, ev.v > 0 ? '#ffe1a0' : '#c9f7a0', t, { small: 1, rim: ev.v > 0 ? '#7a3a08' : '#2c5a14' }); let j = p.i; while (j < p.ev.length && !['bar', 'turn', 'cast'].includes(p.ev[j].e)) j++; return p.ev[j] && p.ev[j].e === 'bar' ? 0.08 : 0.4; } // long enough to see the order change
       case 'skip': popNum('행동 불가', '#a9dcff', units[ev.u], { small: 1, rim: '#23405e' }); return 0.24;
       case 'end': flushCast(); turnU = null; if (ev.w >= 0) for (const u of units) if (u.alive && !u.hidden && u.m.team === ev.w) u.cheer = 1; return 0.3;
       default: return 0;
@@ -138,7 +139,7 @@ export function createStage2D(canvas, term) {
 
   function startReplay(events, meta, hooks = {}) {
     const names = {}; meta.forEach((m) => { if (m.kind === 'mob') names[m.name] = (names[m.name] || 0) + 1; }); meta.forEach((m) => { m.dup = m.kind === 'mob' && names[m.name] > 1; });
-    setRoster(meta); const starts = []; events.forEach((e, i) => { if (e.e === 'turn') starts.push(i); });
+    setRoster(meta); seedClock(units, events); const starts = []; events.forEach((e, i) => { if (e.e === 'turn') starts.push(i); });
     play = { ev: events, i: 0, wait: 0.8, round: 0, cur: null, hooks, burst: 0, done: false, starts, stopAt: null }; paused = false;
   }
   function stepReplay(dt) {
@@ -150,6 +151,7 @@ export function createStage2D(canvas, term) {
     }
   }
   function applySilent(ev, p) {
+    clockEv(units, ev);
     switch (ev.e) {
       case 'turn': turnU = units[ev.u]; turnU.tn++; p.round = ev.r; break; case 'move': { const u = units[ev.u], x0 = u.x; place(u, ev.x, ev.y); if (!ev.pull && !ev.kb && !ev.retreat && Math.abs(u.x - x0) > 6) u.face = u.x > x0 ? 1 : -1; break; }
       case 'cast': { const u = units[ev.u], t = units[ev.tg[0]]; if (t && !ev.sup && t !== u) faceTo(u, t.x); break; }
@@ -160,8 +162,8 @@ export function createStage2D(canvas, term) {
   function clearFx() { F.clear(); nums.length = labels.length = tiles.length = 0; for (const u of units) { u.an = { st: 'idle', t0: animT }; u.hit = 0; u.tw = null; u.z = 0; } }
   function seek(i) {
     const p = play; if (!p) return; i = Math.max(0, Math.min(p.ev.length, i | 0));
-    for (const u of units) { const m = u.m; place(u, m.x, m.y); u.hp = m.hpMax; u.sh = 0; u.alive = !m.out; u.hidden = !!m.out; u.fall = 0; u.born = 1; u.cheer = 0; u.sts.clear(); u.tn = 0; u.face = m.team ? -1 : 1; }
-    clearFx(); traps.clear(); p.round = 0; p.cur = null; p.stopAt = null; turnU = null; for (let j = 0; j < i; j++) applySilent(p.ev[j], p); for (const u of units) u.hpV = u.hp; if (i) faceFoes();
+    for (const u of units) { const m = u.m; place(u, m.x, m.y); u.hp = m.hpMax; u.sh = 0; u.alive = !m.out; u.hidden = !!m.out; u.fall = 0; u.born = 1; u.cheer = 0; u.sts.clear(); u.tn = 0; u.nx = null; u.iv = u.shift = u.shiftT = 0; u.face = m.team ? -1 : 1; }
+    clearFx(); traps.clear(); p.round = 0; p.cur = null; p.stopAt = null; turnU = null; ordAt.clear(); seedClock(units, p.ev); for (let j = 0; j < i; j++) applySilent(p.ev[j], p); for (const u of units) u.hpV = u.hp; if (i) faceFoes();
     const was = p.done; p.i = i; p.wait = 0.12; p.done = i >= p.ev.length; p.hooks.onRound && p.round && p.hooks.onRound(p.round); p.hooks.onSeek && p.hooks.onSeek(i); p.hooks.onEvent && p.hooks.onEvent(i);
     if (p.done && !was) { const l = p.ev[p.ev.length - 1]; if (l && l.e === 'end') p.hooks.onEnd && p.hooks.onEnd(l); }
   }
@@ -235,11 +237,27 @@ export function createStage2D(canvas, term) {
       cx.font = `800 ${11 * q}px ${SANS}`; cx.textBaseline = 'middle'; cx.textAlign = 'left'; const ws = chips.map((c) => cx.measureText(c.t).width + 8 * q), tot = ws.reduce((a, b) => a + b, 0) + 2 * q * (chips.length - 1); let px = u.x - tot / 2; const py = y - (named ? 31 : 18) * q; chips.forEach((c, i) => { cx.fillStyle = c.bg; cx.beginPath(); cx.roundRect(px, py, ws[i], 14 * q, 4 * q); cx.fill(); cx.fillStyle = '#fff'; cx.fillText(c.t, px + 4 * q, py + 7.6 * q); px += ws[i] + 2 * q; });
     }
   }
-  /** upcoming turns, like the order bar at the top of the game's battle screen */
+  const ordAt = new Map(); let ordT = 0; // where each portrait of the order bar is drawn: it slides when the order changes
+  /** the order bar at the top, like the game's battle screen; a delayed or advanced turn carries the amount */
   function drawOrder() {
-    const p = play; if (!p || p.done || !units.length) return; const n = W < 560 ? 6 : 9, L = []; if (turnU && turnU.alive) L.push(turnU); for (let j = p.i; j < p.ev.length && L.length < n; j++) if (p.ev[j].e === 'turn') { const u = units[p.ev[j].u]; if (u && u !== L[L.length - 1]) L.push(u); } if (!L.length) return;
-    const s = W < 560 ? 25 : 31, gap = 7, w = L.length * (s + gap) + 14, y = W < 560 ? 47 : 48; let x = (W - w) / 2; cx.fillStyle = 'rgba(28,20,20,.62)'; cx.beginPath(); cx.roundRect(x, y - 4, w, s + 8, (s + 8) / 2); cx.fill(); x += 10;
-    L.forEach((u, i) => { const sp = sprOf(u), T = TEAM[u.m.team], c = x + s / 2, cy = y + s / 2, r = i ? s / 2 - 1 : s / 2 + 3; cx.fillStyle = i ? T[1] : T[0]; cx.beginPath(); cx.arc(c, cy, r + 2, 0, TAU); cx.fill(); cx.fillStyle = T[2]; cx.beginPath(); cx.arc(c, cy, r, 0, TAU); cx.fill(); if (sp.ready()) cx.drawImage(sp.portrait(), c - r, cy - r, r * 2, r * 2); if (!i) { cx.strokeStyle = '#ffe27a'; cx.lineWidth = 2.4; cx.beginPath(); cx.arc(c, cy, r + 2, 0, TAU); cx.stroke(); } else { cx.fillStyle = 'rgba(255,255,255,.55)'; cx.beginPath(); cx.moveTo(c - r - 6, cy - 3.4); cx.lineTo(c - r - 2.4, cy); cx.lineTo(c - r - 6, cy + 3.4); cx.fill(); } x += s + gap; });
+    const p = play; if (!p || p.done || !units.length) { ordAt.clear(); return; } const small = W < 560, L = upcoming(units, turnU, W < 340 ? 5 : small ? 6 : 9); if (!L.length) { ordAt.clear(); return; }
+    const s = small ? 25 : 31, gap = 7, w = L.length * (s + gap) + 14, y = small ? 47 : 48, x0 = small ? Math.max(8, Math.min((W - w) / 2, W - 138 - w)) : (W - w) / 2 /* a phone: clear of the win rate */, dt = Math.min(0.1, tAll - ordT), ease = CALM ? 1 : 1 - Math.exp(-dt * 7 * Math.max(1, speed * 0.75)); ordT = tAll;
+    cx.fillStyle = 'rgba(28,20,20,.62)'; cx.beginPath(); cx.roundRect(x0, y - 4, w, s + 8, (s + 8) / 2); cx.fill();
+    const keep = new Set(), fresh = !ordAt.size, items = L.map(([u, k, first], i) => {
+      const key = u.i + ':' + k, to = x0 + 10 + i * (s + gap) + s / 2; keep.add(key); let o = ordAt.get(key); if (!o) ordAt.set(key, (o = { x: fresh ? to : to + 16, a: fresh ? 1 : 0 }));
+      o.x = Math.abs(to - o.x) < 0.3 ? to : lerp(o.x, to, ease); o.a = Math.min(1, o.a + (CALM ? 1 : dt * 5)); if (i) { cx.fillStyle = 'rgba(255,255,255,.55)'; const c = to - s / 2; cx.beginPath(); cx.moveTo(c - 5, y + s / 2 - 3.4); cx.lineTo(c - 1.4, y + s / 2); cx.lineTo(c - 5, y + s / 2 + 3.4); cx.fill(); }
+      return { u, o, i, sh: first ? u.shift : 0 };
+    });
+    for (const k of ordAt.keys()) if (!keep.has(k)) ordAt.delete(k);
+    for (const u of units) if (u.shiftT > 0) u.shiftT = Math.max(0, u.shiftT - dt);
+    for (const { u, o, i, sh } of items.sort((a, b) => (a.sh ? 1 : 0) - (b.sh ? 1 : 0))) {
+      const sp = sprOf(u), T = TEAM[u.m.team], on = sh && u.shiftT > 0 ? u.shiftT / 1.4 : 0, c = o.x, cy = y + s / 2 - Math.sin(Math.PI * on) * 5, r = i ? s / 2 - 1 + on * 3 : s / 2 + 3, col = sh > 0 ? '#ffb347' : '#8dff7a'; cx.globalAlpha = o.a;
+      if (on) glow(cx, c, cy, r * 2.1, col, 0.8 * on);
+      cx.fillStyle = i ? T[1] : T[0]; cx.beginPath(); cx.arc(c, cy, r + 2, 0, TAU); cx.fill(); cx.fillStyle = T[2]; cx.beginPath(); cx.arc(c, cy, r, 0, TAU); cx.fill(); if (sp.ready()) cx.drawImage(sp.portrait(), c - r, cy - r, r * 2, r * 2);
+      if (!i || sh) { cx.strokeStyle = i ? col : '#ffe27a'; cx.lineWidth = 2.4; cx.beginPath(); cx.arc(c, cy, r + 2, 0, TAU); cx.stroke(); }
+      if (Math.abs(sh) > 0.004) { const t = (sh < 0 ? '◀' : '▶') + Math.round(Math.abs(sh) * 100) + '%', f = small ? 9 : 10.5; cx.font = `800 ${f}px ${SANS}`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tw = cx.measureText(t).width + 7, ty = y + s + 3; cx.fillStyle = sh > 0 ? '#8a4208' : '#1f6b2a'; cx.beginPath(); cx.roundRect(c - tw / 2, ty - f * 0.7, tw, f * 1.4, f * 0.6); cx.fill(); cx.fillStyle = '#fff'; cx.fillText(t, c, ty + 0.5); }
+    }
+    cx.globalAlpha = 1;
   }
   function ambience(dt) {
     const k = ground.key, want = CALM ? 0 : k === 'colosseum' || k === 'duel' || k === 'desert' ? 14 : 34; while (motes.length < want) motes.push({ x: AREA.x0 + Math.random() * AREA.w, y: AREA.y0 + Math.random() * AREA.h, p: Math.random() * 9, s: 0.6 + Math.random() }); if (motes.length > want) motes.length = want;
