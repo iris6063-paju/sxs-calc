@@ -212,5 +212,28 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
   ok(many5.per > 1 && many5.n === many5.hits, `Reflective Armor: one reflection per hit of a multi-hit skill (${many5.n} for ${many5.hits} hits under a shield, up to ${many5.per} in one cast)`);
   ok(bare.n === 0, 'Reflective Armor: nothing without a shield');
 }
+// Rebound: "each time a technique hit is blocked" (confirmed by the user) — one counter per blocked hit, not one per skill.
+// Counter Blade stays at one counter per skill
+{
+  const run = (charm, blockRate, skill = 10001) => {
+    const st = { mode: 'pvp', roundCap: 6, pvpBalance: false, teams: [
+      [hero({ name: '방어', def: b.def * 2, hp: b.hp * 400, blockRate, critRes: 90, skills: [], charms: [{ id: charm, rank: 20 }], cell: [10, 9] })],
+      [hero({ name: '공격', def: b.def * 2, hp: b.hp * 400, skills: [{ id: skill, rank: 6 }], cell: [10, 11] })]] };
+    const P = prepare(st), di = P.units.findIndex((u) => u.name === '방어'), ai = P.units.findIndex((u) => u.name === '공격'), o = { hits: 0, blocked: 0, ctr: 0, max: 0, astray: 0 };
+    for (let s = 1; s <= 12; s++) {
+      const ev = simulate(P, s, true).events; let n = 0, last = null;
+      for (let i = 0; i < ev.length; i++) {
+        const e = ev[i]; if (e.e === 'cast') n = 0;
+        if (e.e === 'hit' && e.t === di && e.a === ai) { o.hits++; if (e.k === 2) o.blocked++; last = e; }
+        if (e.e === 'ctr' && e.u === di) { o.ctr++; n++; o.max = Math.max(o.max, n); if (charm === 10541 && last.k !== 2) o.astray++; if (ev[i + 1].e !== 'hit' || ev[i + 1].t !== ai) o.astray++; }
+      }
+    }
+    return o;
+  };
+  const r = run(10541, 60), none = run(10541, 0), blade = run(10537, 0, 10011); // 2 hits from the next cell
+  ok(r.blocked > 20 && r.blocked < r.hits && r.ctr === r.blocked && r.max > 1 && !r.astray, `Rebound: one counter per blocked hit (${r.ctr} counters, ${r.blocked} of ${r.hits} hits blocked, up to ${r.max} in one skill)`);
+  ok(none.hits > 20 && none.ctr === none.blocked, `Rebound: hits that are not blocked get no counter (${none.ctr} counters, ${none.blocked} of ${none.hits} blocked)`);
+  ok(blade.ctr > 5 && blade.hits > blade.ctr && blade.max === 1, `Counter Blade: still at most one counter per skill (${blade.ctr}× for ${blade.hits} hits)`);
+}
 console.log(bad ? `FAILURES: ${bad}` : 'all charm tests passed');
 process.exit(bad ? 1 : 0);

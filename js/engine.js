@@ -320,7 +320,7 @@ function compileCharms(list, u) {
         // a Charm's own Erosion (Shadow Erosion, Cursed Armor's, Linked Misfortune's extra one) ticks with that Charm's
         // coefficient and fixed part at its rank (game data: statuses 24222 / 24486 / 24472 → skills 11360 / 12650 / 12540)
         case 'inflict': ch.inflicts.push({ p: f[1], e: f[2].k === 'dot' || f[2].k === 'lacer' ? { ...f[2], coef, flat, sid: c.id, nm: c.ko || c.en } : f[2], cond: f[3] }); break;
-        case 'react': ch[f[1]].push({ p: f[2], el: f[3], by: f[4], range: f[5], coef, flat, name: c.ko || c.en }); break;
+        case 'react': ch[f[1]].push({ p: f[2], el: f[3], by: f[4], range: f[5], coef, flat, name: c.ko || c.en, each: f[1] === 'block' }); break; // each: Rebound answers every blocked hit
         case 'reactInflict': ch[f[1]].push({ p: f[2].p == null ? 1 : f[2].p, range: 99, inflict: { ...f[2], p: 1, v: f[3] ? pct(f[3]) : f[2].v, ...(f[2].k === 'dot' ? { coef, flat, sid: c.id, nm: c.ko || c.en } : {}), ...(f[2].k === 'sigil' ? { f: fx('ST:FixedstatusDmgVulnerable') } : {}) } }); break;
         // the status parts' fixed numbers (game data lmult, level-scaled): DMG dealt / taken (× coefficient, like flat
         // Crit DMG), lifesteal, ATK / SPD / Max HP, shields, reflected DMG, DEF ignored
@@ -1113,7 +1113,7 @@ export function simulate(P, seed, log) {
   }
   /** a counter / reflection about to strike back: the replay names it over the unit and keeps its damage apart from the cast's */
   function ctrEv(u, t, n) { if (ev) ev.push({ e: 'ctr', u: u.id, t: t.id, n: n || '반격' }); }
-  /** defender-side charm reactions (at most one round of counters per incoming cast) */
+  /** defender-side charm reactions: at most one round per incoming cast, except Rebound (`each`), which answers every blocked hit */
   function onHurt(a, t, kind, d) {
     // a monster's counter state (Momentum Backlash, Reflection Mask): one hit back on the attacker per incoming technique cast
     const cs = t.st.length ? has(t, 'counterSt') : null;
@@ -1123,10 +1123,11 @@ export function simulate(P, seed, log) {
     if (bc && a.alive && !B.over) { ctrEv(t, a, bc.name); hit(t, a, bc.coef, 0, bc.el, { noProc: 1, noReact: 1 }); if (B.over || !t.alive) return; }
     const c = t.ch; if (!c || B.over) return;
     t.stone++; t.eye = Math.min(10, t.eye + 1);
-    let fired = false;
-    if (t.reactCast !== B.castId) for (const r of kind === 2 ? c.block.concat(c.hurt) : c.hurt) {
-      if (!a.alive || !t.alive || dUU(a, t) > r.range || rnd() >= r.p) continue;
-      fired = true;
+    const done = t.reactCast === B.castId; let fired = false;
+    for (const r of kind === 2 ? c.block.concat(c.hurt) : c.hurt) {
+      if (done && !r.each) continue;
+      if (!a.alive || !t.alive || B.over || dUU(a, t) > r.range || rnd() >= r.p) continue;
+      if (!r.each) fired = true;
       if (r.inflict) tryStatus(t, a, r.inflict);
       else if (r.aoe) { ctrEv(t, a, r.name); for (const f of U.filter((x) => x.alive && x.team !== t.team && dUU(x, t) <= r.aoe)) hit(t, f, r.coef, r.flat, r.el, { noProc: 1, noReact: 1 }); }
       else { ctrEv(t, a, r.name); hit(t, a, r.coef, r.flat, r.el, { base: (r.by === 'def' ? eDef(t) : eAtk(t)) * r.coef, noProc: 1, noReact: 1, mult: 1 + (c.counterUp || 0), fadd: c.counterUpF || 0 }); }

@@ -300,7 +300,7 @@ function charmTags(c, rank, h) {
       case 'proc': t.push(tag(`${f[1] === 'crit' ? '치명타 시' : Math.round(f[2] * 100) + '% 확률'} 추가 ${EL[f[3]].ko} 대미지 ${dmP()}${f[4] ? ' · 주변 ' + f[4] + '칸' : ''}${((f[5] && f[5].eff) || []).map((e) => ` · ${Math.round(e.p * 100)}% ${effName(e)}`).join('')}`)); break;
       case 'galeBurst': t.push(tag(`실드가 깨지면 주변 ${f[1]}칸 바람 대미지 ${dmP()} · ${f[2]}칸 넉백`)); break;
       case 'inflict': t.push(tag(`${EL[f[3]] ? EL[f[3]].ko + ' 대미지 시 ' : ''}${Math.round(f[1] * 100)}% ${effName(f[2])}${f[2].k === 'dot' ? dotP() : f[2].k === 'lacer' ? lacP() : ''}`)); break;
-      case 'react': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시 ' + Math.round(f[2] * 100) + '%'} 반격 ${dmP()}${f[4] === 'def' ? '(방어력 기반)' : ''}`)); break;
+      case 'react': t.push(tag(`${f[1] === 'block' ? '막을 때마다' : '피격 시 ' + Math.round(f[2] * 100) + '%'} 반격 ${dmP()}${f[4] === 'def' ? '(방어력 기반)' : ''}`)); break;
       case 'reactInflict': t.push(tag(`${f[1] === 'block' ? '막기 시' : '피격 시'} 공격자에게 ${effName(f[2])}${f[2].k === 'dot' ? dotP() : ''}`)); break;
       case 'ls': t.push(tag(`생명 흡수 ${pc(f[1])}${pf('ST:FixedSuckHp')}`)); break;
       case 'dmgUp': t.push(tag(`${UP_KO[f[1]]} 대미지 +${pc(f[2])}${pf(ADD)}`)); break;
