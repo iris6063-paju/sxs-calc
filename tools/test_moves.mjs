@@ -102,5 +102,39 @@ const castHits = (r, heroId, tid, name) => { const i = r.events.findIndex((e) =>
   const g = run([10083], 'Shouhuzhe');
   ok(g.pre.some((e) => e.e === 'cast') && !g.pre.some((e) => e.e === 'move'), '광검진: cast before the battle where the Guardian stands');
 }
+// Taunt: a taunted unit must aim at its taunter, but its area still covers everyone else. 물안개 올가미 (all enemies within 5
+// grids, pulled around the caster) cast under 싸움 걸기: hits and drags in all of them, and the caster has closed in first
+const d2 = (a, c) => Math.abs(a[0] - c[0]) + Math.abs(a[1] - c[1]);
+{
+  const thread = (taunter) => {
+    const st = { mode: 'pvp', roundCap: 6, pvpBalance: false, teams: [
+      [hero('Dunjiashi', [10017], { name: '올가미', cell: [10, 8] }), hero('Dunjiashi', [], { cell: [8, 6] })],
+      [hero('Huwei', taunter ? [10049] : [], { name: '기사', cell: [10, 11], spd: b.spd * 4, effHit: 500 }), hero('Huwei', [], { cell: [8, 11] }), hero('Huwei', [], { cell: [12, 11] })]] };
+    const P = prepare(st), me = P.units.findIndex((u) => u.name === '올가미'), kn = P.units.findIndex((u) => u.name === '기사'), o = { casts: 0, missed: 0, others: 0, pulls: 0, closer: 1, late: 1, far: 0 };
+    for (let seed = 1; seed <= 12; seed++) {
+      const ev = simulate(P, seed, true).events, pos = P.units.map((u) => [u.x, u.y]), alive = new Set(P.units.filter((u) => !u.pet && !u.out).map((u) => u.id)); let tn = false;
+      for (let i = 0; i < ev.length; i++) {
+        const e = ev[i]; if (e.e === 'move') pos[e.u] = [e.x, e.y]; if (e.e === 'die') alive.delete(e.u); if (e.e === 'st' && e.t === me && e.k === 'taunt') tn = !!e.on;
+        if (e.e !== 'cast' || e.i !== 10017 || tn !== taunter) continue;
+        const c = pos[me], foes = [...alive].filter((k) => P.units[k].team === 1 && d2(pos[k], c) <= 5), was = new Map(foes.map((k) => [k, pos[k]]));
+        o.casts++; o.missed += foes.filter((k) => !e.tg.includes(k)).length; o.others += e.tg.filter((k) => k !== kn).length; if (d2(pos[kn], c) > 1) o.far++;
+        let hitN = 0; for (let j = i + 1; j < ev.length && ev[j].e !== 'turn' && ev[j].e !== 'cast'; j++) { if (ev[j].e === 'hit' && ev[j].a === me) hitN++; if (ev[j].e === 'move' && ev[j].pull) { o.pulls++; if (hitN < e.tg.length) o.late = 0; if (d2([ev[j].x, ev[j].y], c) >= d2(was.get(ev[j].u), c)) o.closer = 0; } }
+      }
+    }
+    return o;
+  };
+  const a = thread(true), n = thread(false);
+  ok(a.casts > 5 && a.others > 0 && a.missed === 0 && a.pulls > 0, `물안개 올가미 while taunted: catches every enemy within 5 grids, not only the taunter (${a.casts} casts, ${a.others} others hit, ${a.pulls} pulled, ${a.missed} missed)`);
+  ok(a.far === 0, `a taunted character closes in on its taunter before it casts (${a.far} casts from afar)`);
+  ok(n.casts > 5 && n.missed === 0 && n.pulls > 0 && a.closer && n.closer && a.late && n.late, `not taunted: the same area (${n.casts} casts, ${n.pulls} pulled); the damage lands first and every pull ends closer to the caster`);
+}
+// a taunted monster's area attack also strikes the knight's companion standing in it
+{
+  const area = ALL_MOBS.find((m) => m.ty === 0 && m.sk.some((s) => s.tg && s.tg.t === 'A' && s.tg.r >= 4 && !s.kind));
+  const P = prepare({ mode: 'pve', roundCap: 6, teams: [[hero('Huwei', [10049], { name: '기사', cell: [10, 8], effHit: 500 }), hero('Huwei', [], { cell: [9, 8] })], [mob(area, { level: lv, cell: [10, 11] })]] }), mi = P.units.findIndex((u) => u.kind === 'mob');
+  let casts = 0, both = 0;
+  for (let seed = 1; seed <= 12; seed++) { let tn = false; for (const e of simulate(P, seed, true).events) { if (e.e === 'st' && e.t === mi && e.k === 'taunt') tn = !!e.on; if (tn && e.e === 'cast' && e.u === mi && e.sh === 'A' && e.ar >= 4) { casts++; if (e.tg.length === 2) both++; } } }
+  ok(casts > 0 && both === casts, `${area && area.en} while taunted: its wide attack reaches both heroes (${both}/${casts} casts)`);
+}
 console.log(bad ? `FAILURES: ${bad}` : 'all movement / size tests passed');
 process.exit(bad ? 1 : 0);

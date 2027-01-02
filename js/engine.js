@@ -755,6 +755,8 @@ const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const DIAMOND_1 = DIAMOND.map(([dx, dy, d]) => [dx, -dy, d]);
 const diaOf = (u) => (u && u.team === 1 ? DIAMOND_1 : DIAMOND);
 const DIR_ORDER = [[0, 1, 2, 3], [2, 1, 0, 3]]; // facings to try: forward, right, back, left in each side's frame
+// the pull comes with or after the damage (game data: hit at 0.4 s, pull 0.3 s later); Cyclone and the others pull first
+const PULL_LATE = new Set([10017, 10018]); // Lunarwater Threads (물안개 올가미), Gravity Pull (흡인)
 const AIM_OFF = [[[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]], [[0, 0], [1, 0], [-1, 0], [0, -1], [0, 1]]];
 const dist = (ax, ay, bx, by) => Math.abs(ax - bx) + Math.abs(ay - by);
 
@@ -1292,10 +1294,19 @@ export function simulate(P, seed, log) {
   }
 
   /* ── targeting ── */
-  const foesOf = (u) => { const tn = has(u, 'taunt'); if (tn && U[tn.src] && U[tn.src].alive) return [U[tn.src]]; const o = []; for (const f of U) if (f.alive && f.team !== u.team) o.push(f); return o; };
+  /** the unit whose Taunt holds u, if it still stands */
+  const tauntOf = (u) => { const tn = has(u, 'taunt'), f = tn && U[tn.src]; return f && f.alive ? f : null; };
+  /** every enemy on the field: what an area reaches, taunted or not */
+  const allFoes = (u) => { const o = []; for (const f of U) if (f.alive && f.team !== u.team) o.push(f); return o; };
+  /** the enemies u may aim at. Taunt: the taunter only ("Taunted enemies target the caster only"), but an area aimed at
+   *  it still strikes, pulls and afflicts everyone else it covers (plan: coverFoes) */
+  const foesOf = (u) => { const tn = tauntOf(u); return tn ? [tn] : allFoes(u); };
   const alliesOf = (u) => { const o = []; for (const f of U) if (f.alive && f.team === u.team) o.push(f); return o; };
   /** main-target pool: Stealth "cannot be selected as the main target" while another enemy can */
-  const aimFoes = (u) => { const fs = foesOf(u); if (!fs.some((f) => f.sum || f.shadowF)) return fs; const vis = fs.filter((f) => !f.shadowF && !has(f, 'stealth')); return vis.length ? vis : fs; };
+  const visible = (fs) => { if (!fs.some((f) => f.sum || f.shadowF)) return fs; const vis = fs.filter((f) => !f.shadowF && !has(f, 'stealth')); return vis.length ? vis : fs; };
+  const aimFoes = (u) => visible(foesOf(u));
+  /** whom a planned area covers: the aimed-at enemies, and under Taunt the others around the taunter too (taunter first) */
+  const coverFoes = (u, foes) => { const tn = tauntOf(u); return tn && foes.length === 1 && foes[0] === tn ? [tn, ...visible(allFoes(u)).filter((f) => f !== tn)] : foes; };
   /** the AI's VoodooDollCountWeightChange (+1): a Decoy Clone counts as one more target ("prioritized by allies as an attack target") */
   const wt = (f) => (f.clone ? 2 : 1);
   /** does one cell lie in a caster-anchored area (A / Q / F) */
@@ -1349,6 +1360,8 @@ export function simulate(P, seed, log) {
   function plan(u, s, pool, foes, keep) {
     const tg = s.tg, leap = s.leap || 0, reach = pool + leap;
     if (!foes.length) return null;
+    const cover = coverFoes(u, foes);
+    if (cover !== foes && u.kind !== 'mob') return tauntPlan(u, tg, reach, leap, foes[0], cover, s);
     const bigF = s.bigFirst ? 1 : 0; // "Prioritizes large targets" / "...the skill range that contains large targets"
     if (tg.t === 'S' && keep) {
       const min = tg.min || 1;
@@ -1405,12 +1418,12 @@ export function simulate(P, seed, log) {
             if (!best || sc > best.sc || (sc === best.sc && d < best.d)) best = { sc, d, x, y, ax, ay };
           }
         }
-        if (best) { const cnt = new Map(); const targets = foes.filter((g) => { const k = inAim(tg, best.ax, best.ay, g); if (k) cnt.set(g.id, k); return k > 0; }); return { x: best.x, y: best.y, walk: Math.max(0, best.d - leap), targets, cnt, ax: best.ax, ay: best.ay }; }
+        if (best) { const cnt = new Map(); const targets = cover.filter((g) => { const k = inAim(tg, best.ax, best.ay, g); if (k) cnt.set(g.id, k); return k > 0; }); return { x: best.x, y: best.y, walk: Math.max(0, best.d - leap), targets, cnt, ax: best.ax, ay: best.ay }; }
       }
       for (let i = 0; i < aims.length && i < 6; i++) {
         const [, , ax, ay] = aims[i];
         const cell = standCell(u, reach, (x, y) => dAt(u, x, y, ax, ay) <= tg.r);
-        if (cell) { const cnt = new Map(); const targets = foes.filter((g) => { const k = inAim(tg, ax, ay, g); if (k) cnt.set(g.id, k); return k > 0; }); return { x: cell[0], y: cell[1], walk: Math.max(0, cell[2] - leap), targets, cnt, ax, ay }; }
+        if (cell) { const cnt = new Map(); const targets = cover.filter((g) => { const k = inAim(tg, ax, ay, g); if (k) cnt.set(g.id, k); return k > 0; }); return { x: cell[0], y: cell[1], walk: Math.max(0, cell[2] - leap), targets, cnt, ax, ay }; }
       }
       return null;
     }
@@ -1433,8 +1446,38 @@ export function simulate(P, seed, log) {
     if (!best) return null;
     const [x, y, d, k] = best, cnt = new Map();
     // multi-hit count: one per game hit config touching the body (s.parts), else one per covered cell
-    const targets = foes.filter((f) => { const c = inShape(tg, x, y, k, f, u); if (c) cnt.set(f.id, s.parts ? partHits(s.parts, tg, x, y, k, f) || 1 : c); return c > 0; });
+    const targets = cover.filter((f) => { const c = inShape(tg, x, y, k, f, u); if (c) cnt.set(f.id, s.parts ? partHits(s.parts, tg, x, y, k, f) || 1 : c); return c > 0; });
     return { x, y, walk: Math.max(0, d - leap), targets, cnt, ax: x, ay: y, dir: k };
+  }
+  /** a taunted character, Fantomon or summon (the game's AI table for Taunt, RidiculeAiPriorityId): the cell nearest to the
+   *  taunter comes first ("approach the caster when using damaging Techniques"), then the aim on the taunter itself, then
+   *  the shorter walk. Monsters keep their own table: they only have to reach the taunter */
+  function tauntPlan(u, tg, reach, leap, tn, cover, s) {
+    const aimed = tg.t === 'T' || tg.t === 'TQ', dirs = tg.t === 'F' ? DIR_ORDER[u.team === 1 ? 1 : 0] : [0];
+    let best = null, near = 1e9;
+    for (const [dx, dy, d] of diaOf(u)) {
+      if (d > reach) break;
+      const x = u.x + dx, y = u.y + dy;
+      if (d && !fits(u, x, y)) continue;
+      const dd = dFrom(u, x, y, tn); if (dd >= near) continue;
+      let p = null;
+      if (tg.t === 'S') { if (dd >= (tg.min || 1) && dd <= tg.r) p = { ax: tn.x, ay: tn.y }; }
+      else if (aimed) {
+        for (const [ox, oy, od] of diaOf(u)) {
+          if (od > 2 * tg.ar + tn.sz) break;
+          const ax = tn.x + ox, ay = tn.y + oy;
+          if (ax < 0 || ay < 0 || ax >= W || ay >= H || dAt(u, x, y, ax, ay) > tg.r || !inAim(tg, ax, ay, tn)) continue;
+          p = { ax, ay }; break;
+        }
+      } else { const k = dirs.find((q) => inShape(tg, x, y, q, tn, u)); if (k != null) p = { ax: x, ay: y, dir: k }; }
+      if (p) { best = { x, y, walk: Math.max(0, d - leap), ...p }; near = dd; }
+    }
+    if (!best) return null;
+    const cnt = new Map();
+    best.targets = tg.t === 'S' ? [tn] : cover.filter((f) => { const c = aimed ? inAim(tg, best.ax, best.ay, f) : inShape(tg, best.x, best.y, best.dir, f, u); if (c) cnt.set(f.id, !aimed && s.parts ? partHits(s.parts, tg, best.x, best.y, best.dir, f) || 1 : c); return c > 0; });
+    if (tg.t === 'S') cnt.set(tn.id, 1);
+    best.cnt = cnt;
+    return best;
   }
   /** kind: 1 leap, 'dash' | 'kb' | 'retreat' for skill movement (shown differently in the replay) */
   function moveTo(u, x, y, leap) {
@@ -1502,19 +1545,23 @@ export function simulate(P, seed, log) {
   }
   /** retreat: step up to n cells to the free cell farthest from the nearest enemy */
   function retreatMove(u, n) {
-    const foes = foesOf(u); if (!foes.length) return;
+    const foes = allFoes(u); if (!foes.length) return;
     const far = (x, y) => Math.min(...foes.map((f) => dU(f, x, y)));
     let best = null, bd = far(u.x, u.y);
     for (const [dx, dy, d] of diaOf(u)) { if (d > n) break; if (!d) continue; const x = u.x + dx, y = u.y + dy; if (!fits(u, x, y)) continue; const v = far(x, y); if (v > bd) { bd = v; best = [x, y]; } }
     if (best) moveTo(u, best[0], best[1], 'retreat');
   }
+  /** pull to the point p: the free cell nearest to it that lies on a shortest way there ("around the caster / the grid":
+   *  never onto the point itself), so a pulled unit always ends up closer */
   function pullTo(t, px, py) {
     if (!t.alive || firm(t) || has(t, 'freeze') || has(t, 'immob')) return;
+    const p = dist(px, py, t.x, t.y);
     for (const [dx, dy, d] of diaOf(t)) {
-      if (d > 3) break;
+      if (!d) continue;
+      if (d >= p) break;
       const x = px + dx, y = py + dy;
-      if (dist(x, y, t.x, t.y) >= dist(px, py, t.x, t.y) && d > 0) continue;
-      if (fits(t, x, y)) { if (x === t.x && y === t.y) break; setOcc(t, -1); t.x = x; t.y = y; setOcc(t, t.id); if (ev) ev.push({ e: 'move', u: t.id, x, y, pull: 1 }); moved(t); return; }
+      if (dist(x, y, t.x, t.y) + d !== p || !fits(t, x, y)) continue;
+      setOcc(t, -1); t.x = x; t.y = y; setOcc(t, t.id); if (ev) ev.push({ e: 'move', u: t.id, x, y, pull: 1, px, py }); moved(t); return;
     }
     lacerate(t); // a pull that moves nobody still counts for Laceration
   }
@@ -1577,7 +1624,7 @@ export function simulate(P, seed, log) {
       if (c) moveTo(u, c[0], c[1], 1);
       if (!u.alive || B.over) return;
     }
-    const foes0 = foesOf(u);
+    const foes0 = allFoes(u);
     const inCells = (cells, bx, by) => { const out = []; for (const [cx, cy] of cells) { const x = bx + cx, y = by + cy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = occ[y * W + x]; if (o >= 0) { const t = U[o]; if (t.alive && t.team !== u.team && !out.includes(t)) out.push(t); } } return out; };
     if (ev) ev.push({ e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: s.el, tg: (G.all ? foes0 : foes0.filter((f) => fpOf(f).some(([fx, fy]) => G.entryHas(pl.ei, f.x + fx - pl.x, f.y + fy - pl.y)))).map((t) => t.id), ax, ay, sh: G.aimed ? 'T' : 'A', ar: G.ar });
     if (u.mp && u.mp.dualSurge && s.c > 0) { const m = u.mp.dualSurge[0]; if (s.el === 'fire') u.infN = Math.min(m.max, (u.infN || 0) + 1); else if (s.el === 'water') u.tideN = Math.min(m.max, (u.tideN || 0) + 1); }
@@ -1616,7 +1663,7 @@ export function simulate(P, seed, log) {
         continue;
       }
       // who a hit covers is decided when it lands: a target knocked back by the previous hit can be caught again
-      const ts = e.cells[hi] === 'ALL' ? foesOf(u) : inCells(e.cells[hi], h.s ? u.x : ax, h.s ? u.y : ay);
+      const ts = e.cells[hi] === 'ALL' ? allFoes(u) : inCells(e.cells[hi], h.s ? u.x : ax, h.s ? u.y : ay);
       for (const t of ts) strike(h, t);
     }
   }
@@ -1635,7 +1682,8 @@ export function simulate(P, seed, log) {
     const ce = ev ? { e: 'cast', u: u.id, i: s.id || s.en, n: s.ko || s.en, el: s.el, tg: pl.targets.map((t) => t.id), ax: pl.ax, ay: pl.ay, sh: s.tg.t, ar: s.tg.ar || s.tg.r || 0 } : null;
     if (ce) ev.push(ce);
     let targets = pl.targets;
-    if (s.pull) { const px = s.pull === 'c' ? u.x : pl.ax, py = s.pull === 'c' ? u.y : pl.ay; for (const t of targets) pullTo(t, px, py); }
+    const pullAll = () => { const px = s.pull === 'c' ? u.x : pl.ax, py = s.pull === 'c' ? u.y : pl.ay; for (const t of targets) if (!B.over) pullTo(t, px, py); };
+    if (s.pull && !PULL_LATE.has(s.id)) pullAll();
     const o = { doom: s.doom, ls: (s.ls || 0) * (P.pvp && PVPR[s.id] ? PVPR[s.id][0] : 1), blind: u.blind, acc: 0, boost: 0, single: (s.hits || 1) + (s.h2 || 0) === 1 && !s.sp };
     const na = has(u, 'nextAcc'), nd = has(u, 'nextDoom'), cg = has(u, 'charge');
     if (na) { o.acc += na.v; o.boost += na.dmg || 0; }
@@ -1669,7 +1717,7 @@ export function simulate(P, seed, log) {
       for (let w = 0; w < sp.n && !B.over; w++) {
         const pool = targets.filter((t) => t.alive); if (!pool.length) break;
         const c = pool[Math.floor(rnd() * pool.length)];
-        for (const f of foesOf(u)) if (dU(f, c.x, c.y) <= 1) { const h = seen.get(f.id) || 0; one(f, n.coef, n.flat, Math.pow(1 - sp.decay, h)); seen.set(f.id, h + 1); }
+        for (const f of allFoes(u)) if (dU(f, c.x, c.y) <= 1) { const h = seen.get(f.id) || 0; one(f, n.coef, n.flat, Math.pow(1 - sp.decay, h)); seen.set(f.id, h + 1); }
       }
       for (const id of seen.keys()) afterHit(U[id]);
     } else if (sp.k === 'scatter') {
@@ -1681,7 +1729,7 @@ export function simulate(P, seed, log) {
       else for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const d = dAt(u, u.x, u.y, x, y); if (d >= 1 && d <= sp.R) cells.push([x, y]); }
       const struck = new Set();
       for (let p = 0; p < sp.n && !B.over && cells.length; p++) {
-        const foes = foesOf(u);
+        const foes = allFoes(u);
         let pool = p < (sp.min || 0) ? cells.filter(([x, y]) => foes.some((f) => dU(f, x, y) <= sp.a)) : cells;
         if (!pool.length) pool = cells;
         const [x, y] = pool[Math.floor(rnd() * pool.length)];
@@ -1692,7 +1740,7 @@ export function simulate(P, seed, log) {
       const main = targets[0], cells = 2 * sp.r * sp.r + 2 * sp.r + 1, seen = new Map();
       // random strikes pick cells: a large unit is listed once per cell it covers in the area
       const near = [];
-      for (const f of foesOf(u)) for (const [dx, dy] of fpOf(f)) if (dist(f.x + dx, f.y + dy, main.x, main.y) <= sp.r) near.push(f);
+      for (const f of allFoes(u)) for (const [dx, dy] of fpOf(f)) if (dist(f.x + dx, f.y + dy, main.x, main.y) <= sp.r) near.push(f);
       let landed = 0;
       const strike = (f) => { const h = seen.get(f.id) || 0; one(f, n.coef, n.flat, Math.pow(1 - sp.decay, h)); seen.set(f.id, h + 1); landed++; };
       for (let i = 0; i < sp.n && !B.over; i++) { const r = Math.floor(rnd() * cells); if (r < near.length && near[r].alive) strike(near[r]); }
@@ -1712,10 +1760,10 @@ export function simulate(P, seed, log) {
       if (sp.k === 'chain' || sp.k === 'bounce') {
         const seen = new Set([targets[0].id]); let last = targets[0];
         for (let i = 0; i < sp.n && !B.over; i++) {
-          let c = foesOf(u).filter((f) => !seen.has(f.id) && dUU(f, last) <= sp.r);
+          let c = allFoes(u).filter((f) => !seen.has(f.id) && dUU(f, last) <= sp.r);
           // a large target's other cells count as places to bounce to ("Large targets may take multiple hits")
           if (s.multi && last.alive && last.sz > 1) for (let k = 1; k < fpOf(last).length; k++) c.push(last);
-          if (!c.length && sp.k === 'bounce') c = foesOf(u).filter((f) => f !== last && dUU(f, last) <= sp.r);
+          if (!c.length && sp.k === 'bounce') c = allFoes(u).filter((f) => f !== last && dUU(f, last) <= sp.r);
           if (!c.length) break;
           const nx = c[Math.floor(rnd() * c.length)];
           if (ce && s.multi && nx === last) ce.mh = (ce.mh || 0) + 1;
@@ -1736,10 +1784,11 @@ export function simulate(P, seed, log) {
       } else if (sp.k === 'erode') {
         for (const t of targets) for (const st of t.st.filter((x) => x.k === 'dot')) for (let i = 0; i < sp.n && t.alive; i++) dotTick(t, st);
       } else if (sp.k === 'then') {
-        const t2 = foesOf(u).filter((f) => inShape(sp.tg, u.x, u.y, 0, f));
+        const t2 = allFoes(u).filter((f) => inShape(sp.tg, u.x, u.y, 0, f));
         for (let h = 0; h < sp.hits; h++) for (const t of t2) if (t.alive) one(t, n.coef, n.flat);
       } else if (sp.k === 'dmgShield' && dealt > 0 && u.alive) addShield(u, u, Math.min(dealt * sp.v, u.hpMax * sp.cap) / (B.healScale || 1), sp.t);
     }
+    if (s.pull && PULL_LATE.has(s.id) && u.alive && !B.over) pullAll();
     // the caster's own skill movement after the strike: dash through the line, or step back
     if (s.dash && u.alive && !B.over && !has(u, 'immob')) dashMove(u, pl.dir != null ? pl.dir : aimDir(u, targets[0]), s.dash);
     if (s.retreat && u.alive && !B.over && !has(u, 'immob') && (!s.retreat.within || (targets[0] && dUU(u, targets[0]) <= s.retreat.within))) retreatMove(u, s.retreat.n);
@@ -2122,7 +2171,7 @@ export function simulate(P, seed, log) {
   function chGale(t) {
     const c = t.ch && t.ch.galeBurst; if (!c || !t.alive) return;
     pvLabel(t, '윈드 실드');
-    for (const f of foesOf(t).filter((x) => inShape({ t: 'Q', r: c.r }, t.x, t.y, 0, x) > 0)) { hit(t, f, c.coef, c.flat, 'wind', { noProc: 1, noReact: 1 }); if (B.over || !t.alive) return; if (f.alive) tryStatus(t, f, { k: 'kb', n: c.kb, p: 1, bp: 1 }); }
+    for (const f of allFoes(t).filter((x) => inShape({ t: 'Q', r: c.r }, t.x, t.y, 0, x) > 0)) { hit(t, f, c.coef, c.flat, 'wind', { noProc: 1, noReact: 1 }); if (B.over || !t.alive) return; if (f.alive) tryStatus(t, f, { k: 'kb', n: c.kb, p: 1, bp: 1 }); }
   }
   function chRipple(t) {
     const c = t.ch.ripple; pvLabel(t, '웨이브 임팩트');

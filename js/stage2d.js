@@ -88,10 +88,19 @@ export function createStage2D(canvas, term) {
       case 'turn': { const had = p.cur; flushCast(); const u = units[ev.u]; u.tn++; turnU = u; faceFoes(); if (ev.r !== p.round) { p.round = ev.r; p.hooks.onRound && p.hooks.onRound(ev.r); } return had ? 0.2 : 0.08; }
       case 'move': {
         const u = units[ev.u], x0 = u.x, y0 = u.y; u.gx = ev.x; u.gy = ev.y; const x1 = cellX(u, ev.y), y1 = cellY(u, ev.x), cells = Math.hypot((x1 - x0) / TW, (y1 - y0) / TH);
-        const forced = ev.pull || ev.kb; const walk = !ev.leap && !forced && !ev.dash; u.tw = { x0, y0, x1, y1, k: 0, d: ev.dash ? 0.17 : ev.kb ? 0.16 : ev.pull ? 0.2 : ev.leap ? 0.34 : Math.min(0.62, 0.17 + cells * 0.095), hop: ev.leap ? 78 + cells * 8 : walk ? 9 : 4, n: walk ? Math.max(1, Math.round(cells)) : 1, how: ev.leap ? 'leap' : ev.dash ? 'dash' : forced ? 'push' : 'walk', blur: ev.dash || ev.leap, tilt: forced ? -0.14 : ev.dash ? 0.1 : 0.035 };
+        const forced = ev.pull || ev.kb; const walk = !ev.leap && !forced && !ev.dash; u.tw = { x0, y0, x1, y1, k: 0, d: ev.dash ? 0.17 : ev.kb ? 0.16 : ev.pull ? 0.36 : ev.leap ? 0.34 : Math.min(0.62, 0.17 + cells * 0.095), hop: ev.leap ? 78 + cells * 8 : walk ? 9 : 4, n: walk ? Math.max(1, Math.round(cells)) : 1, how: ev.leap ? 'leap' : ev.dash ? 'dash' : forced ? 'push' : 'walk', blur: ev.dash || ev.leap, tilt: forced ? -0.14 : ev.dash ? 0.1 : 0.035 };
         if (!forced && !ev.retreat) faceTo(u, x1); if (!forced) { setAnim(u, 'move'); kit.puffs(F, x0, y0, ev.dash || ev.leap ? 26 : 15, ['#fff', '#f3e6cf', '#e4d2b4', '#8a7358'], ev.dash || ev.leap ? 7 : 4); }
         if (ev.leap) F.at(0.28, () => { kit.ring(F, x1, y1, 58, PAL.earth, { w: 12, d: 0.35 }); kit.puffs(F, x1, y1, 30, ['#fff', '#f3e6cf', '#e4d2b4', '#8a7358'], 7); F.bump(3); });
-        return ev.pull ? 0.1 : ev.leap ? 0.32 : walk ? Math.max(0.25, u.tw.d - 0.04) : 0.25;
+        if (ev.pull) {
+          // dragged in: the rope of the caster that stands at the pull's centre, dust along the way; the last one is waited for
+          const by = p.cur && units[p.cur.src], P = (p.cur && PAL[p.cur.el]) || PAL.none;
+          if (by && by !== u && by.gx === ev.px && by.gy === ev.py) kit.tether(F, by, u, P, u.tw.d);
+          for (let q = 0; q < 3; q++) kit.puffs(F, lerp(x0, x1, q / 3), lerp(y0, y1, q / 3), 13, ['#fff', '#f3e6cf', '#e4d2b4', '#8a7358'], 3, q * 0.09);
+          popNum('끌려옴', '#d3ecff', u, { small: 1, rim: '#1d4a66' });
+          let j = p.i; while (j < p.ev.length && !(p.ev[j].e === 'move' && p.ev[j].pull) && p.ev[j].e !== 'turn' && p.ev[j].e !== 'end' && !(p.ev[j].e === 'cast' && !p.ev[j].x)) j++;
+          return p.ev[j] && p.ev[j].e === 'move' && p.ev[j].pull ? 0.06 : 0.42;
+        }
+        return ev.leap ? 0.32 : walk ? Math.max(0.25, u.tw.d - 0.04) : 0.25;
       }
       case 'cast': {
         if (ev.x) { const u = units[ev.u], tg = ev.tg.map((i) => units[i]).filter((t) => t && !t.hidden); if (!tg.length) return 0.02; popLabel(ev.n, (EL[ev.el] || EL.none).c, tg[0]); const X = ctxOf(tg[0], tg, ev), [act, o] = recipeFor(ev, false); ACT[act](X, o); return p.burst > 10 ? 0.05 : 0.12; } // 열상 · 격돌, on the unit that takes it

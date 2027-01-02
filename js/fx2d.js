@@ -330,7 +330,7 @@ export const ACT = {
   wave(X, o = {}) { const P = o.P || PAL.water, n = o.n || 1, all = o.ring; for (let i = 0; i < n; i++) waveArc(X.F, X.u.x, X.u.y, all ? 0 : X.dir, 24, (all ? X.r + 40 : o.len || 250), all ? Math.PI : 0.62, P, i * 0.13, 0.5); if (all) waveArc(X.F, X.u.x, X.u.y, Math.PI / 2, 10, X.r + 10, Math.PI, P, 0.12, 0.45); X.F.bump(3); return 0.2; },
   pool(X, o = {}) { const P = o.P || PAL.water, c = o.self ? X.u : X.to; whirlpool(X.F, c.x, c.y, Math.max(60, X.r + 22), P, 0, o.d || 0.85); if (o.big) { tornado(X.F, c.x, c.y, X.r * 0.55, 130, P, { delay: 0.12, d: 0.7 }); X.F.bump(5); } return 0.22; },
   splash(X, o = {}) { const P = o.P || PAL.water; for (const t of spread(X).slice(0, 6)) { ring(X.F, t.x, t.y, 60, P, { w: 12, delay: 0.05 }); for (let i = 0; i < 16; i++) X.F.part({ delay: 0.05, x: t.x + rnd(-10, 10), y: t.y - 4, vx: rnd(-130, 130), vy: -rnd(150, 330), g: 820, d: 0.6, s: rnd(3, 7), col: P[i % 3], sh: i % 5 ? 'dot' : 'bubble' }); } return 0.1; },
-  threads(X, o = {}) { const P = o.P || PAL.water; gcircle(X.F, X.u.x, X.u.y, 70, P, { d: 0.9 }); X.tg.slice(0, 9).forEach((t, i) => { const m = mid(t), a = X.from, bx = (a.x + m.x) / 2 + (i % 2 ? 50 : -50), by = Math.min(a.y, m.y) - 60 - i * 8; X.F.add('a', i * 0.02, 0.6, (c, k, q) => { const g = eo(k / 0.3), al = 1 - ei((k - 0.6) / 0.4); c.globalAlpha = al; c.lineCap = 'round'; for (const [w, col] of [[8, P[3]], [5, P[2]], [2, P[0]]]) { c.strokeStyle = col; c.lineWidth = w * (0.8 + 0.2 * Math.sin(q * 30)); c.beginPath(); for (let j = 0; j <= 16; j++) { const s = (j / 16) * g, x = (1 - s) * (1 - s) * a.x + 2 * s * (1 - s) * bx + s * s * m.x, y = (1 - s) * (1 - s) * a.y + 2 * s * (1 - s) * by + s * s * m.y; j ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); } }); splashAt(X.F, m.x, m.y, P, 0.18); }); return 0.2; },
+  threads(X, o = {}) { const P = o.P || PAL.water; gcircle(X.F, X.u.x, X.u.y, 70, P, { d: 0.9 }); X.tg.slice(0, 9).forEach((t, i) => { const m = mid(t), a = X.from, bx = (a.x + m.x) / 2 + (i % 2 ? 50 : -50), by = Math.min(a.y, m.y) - 60 - i * 8; X.F.add('a', i * 0.02, 0.6, (c, k, q) => { const g = eo(k / 0.3), al = 1 - ei((k - 0.6) / 0.4), m = mid(t); c.globalAlpha = al; c.lineCap = 'round'; for (const [w, col] of [[8, P[3]], [5, P[2]], [2, P[0]]]) { c.strokeStyle = col; c.lineWidth = w * (0.8 + 0.2 * Math.sin(q * 30)); c.beginPath(); for (let j = 0; j <= 16; j++) { const s = (j / 16) * g, x = (1 - s) * (1 - s) * a.x + 2 * s * (1 - s) * bx + s * s * m.x, y = (1 - s) * (1 - s) * a.y + 2 * s * (1 - s) * by + s * s * m.y; j ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); } }); splashAt(X.F, m.x, m.y, P, 0.18); }); return 0.2; },
   /* dark */
   curse(X, o = {}) { const P = o.P || PAL.dark; if (o.light) { for (const t of X.tg.slice(0, 6)) flames(X.F, t.x, t.y, t.w * 0.8, P, { n: 9, over: 0.15 }); return 0.08; } gcircle(X.F, X.to.x, X.to.y, X.r + 22, P, { d: 1, spin: -1.6 }); for (const t of spread(X).slice(0, 7)) { badge(X.F, t, P, (c) => (o.icon === 'eye' ? eye(c, 20, P) : skull(c, 17, P)), 0.08); for (let i = 0; i < 9; i++) X.F.part({ delay: rnd(0.4), x: t.x + rnd(-24, 24), y: t.y - rnd(10), vy: -rnd(50, 130), d: 0.65, s: rnd(5, 11), sh: 'puff', col: P[i % 2 ? 2 : 3], a: 0.8 }); } return 0.2; },
   hand(X, o = {}) { const P = o.P || PAL.dark; X.F.dim(0.45); const L = X.tg.length > 1 ? X.tg.slice(0, 6) : [X.to]; for (const t of L) handUp(X.F, t.x, t.y + 8, X.tg.length > 1 ? 78 : Math.max(92, X.r * 0.95), P); return 0.3; },
@@ -453,4 +453,16 @@ export function hitSpark(F, x, y, el, crit, block) {
   if (block) { F.add('a', 0, 0.26, (c, k) => { c.globalAlpha = 1 - ei(k); shieldIcon(c, x, y, 20 + 8 * eo(k), PAL.steel); }); return; }
   impact(F, x, y, R, crit ? [P[0], '#fff2a8', P[2], P[3]] : P, 0, crit ? 8 : 5); burstParts(F, x, y, crit ? 9 : 4, P, { v0: 90, v1: crit ? 340 : 220, s1: 4 });
 }
-export const kit = { slash, ring, puffs, boom, impact, burstParts, gcircle, pillar, flames, glow, starPath, healFx, blade };
+/** a pull toward the caster: a taut rope from its hand to a noose around the unit, drawn while the unit is dragged in */
+function tether(F, a, t, P, d) {
+  F.add('a', 0, d + 0.12, (c, k, q) => {
+    const s = { x: a.x + a.face * a.w * 0.5, y: a.y - a.h * 0.45 }, m = mid(t, 0.42), al = 1 - ei((k - 0.8) / 0.2), rx = t.w * 0.56, ry = rx * 0.34, L = Math.hypot(m.x - s.x, m.y - s.y) || 1, nx = -(m.y - s.y) / L, ny = (m.x - s.x) / L;
+    c.globalAlpha = al; c.lineCap = 'round';
+    for (const [w, col] of [[9, P[3]], [5.5, P[2]], [2, P[0]]]) {
+      c.strokeStyle = col; c.lineWidth = w; c.beginPath();
+      for (let j = 0; j <= 12; j++) { const f = j / 12, sh = Math.sin(q * 46 + f * 9) * 3.5 * Math.sin(f * Math.PI), x = lerp(s.x, m.x, f) + nx * sh, y = lerp(s.y, m.y, f) + ny * sh; j ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke(); c.beginPath(); c.ellipse(m.x, m.y, rx, ry, 0, 0, TAU); c.stroke(); c.beginPath(); c.ellipse(m.x, m.y + ry * 0.9, rx * 0.96, ry, 0, 0, TAU); c.stroke();
+    }
+  });
+}
+export const kit = { tether, slash, ring, puffs, boom, impact, burstParts, gcircle, pillar, flames, glow, starPath, healFx, blade };
