@@ -1123,17 +1123,19 @@ export function simulate(P, seed, log) {
     if (bc && a.alive && !B.over) { ctrEv(t, a, bc.name); hit(t, a, bc.coef, 0, bc.el, { noProc: 1, noReact: 1 }); if (B.over || !t.alive) return; }
     const c = t.ch; if (!c || B.over) return;
     t.stone++; t.eye = Math.min(10, t.eye + 1);
-    if (t.reactCast === B.castId) return;
     let fired = false;
-    for (const r of kind === 2 ? c.block.concat(c.hurt) : c.hurt) {
+    if (t.reactCast !== B.castId) for (const r of kind === 2 ? c.block.concat(c.hurt) : c.hurt) {
       if (!a.alive || !t.alive || dUU(a, t) > r.range || rnd() >= r.p) continue;
       fired = true;
       if (r.inflict) tryStatus(t, a, r.inflict);
       else if (r.aoe) { ctrEv(t, a, r.name); for (const f of U.filter((x) => x.alive && x.team !== t.team && dUU(x, t) <= r.aoe)) hit(t, f, r.coef, r.flat, r.el, { noProc: 1, noReact: 1 }); }
       else { ctrEv(t, a, r.name); hit(t, a, r.coef, r.flat, r.el, { base: (r.by === 'def' ? eDef(t) : eAtk(t)) * r.coef, noProc: 1, noReact: 1, mult: 1 + (c.counterUp || 0), fadd: c.counterUpF || 0 }); }
     }
-    if (c.reflect && t.shield > 0 && a.alive) { fired = true; ctrEv(t, a, c.reflectN || '반사'); applyDamage(t, a, Math.max(1, Math.floor(d * c.reflect + (c.reflectF || 0))), { el: 'light', kind: 4 }); }
     if (fired) t.reactCast = B.castId;
+    // Reflective Armor: every technique hit taken under a shield comes back as a counter skill (game data trig 11480, Light,
+    // governed). DMG taken × % + fixed stands where ATK × coefficient would, so the attacker's DEF, RES, DMG reduction and
+    // the PvP rates all cut it, like any other hit
+    if (c.reflect && t.rfSh && t.alive && a.alive && !B.over) { ctrEv(t, a, c.reflectN || '반사'); hit(t, a, c.reflect, 0, 'light', { base: d * c.reflect + (c.reflectF || 0), noProc: 1, noReact: 1, mult: 1 + (c.counterUp || 0), fadd: c.counterUpF || 0 }); }
   }
   /** one technique hit with all rolls */
   function hit(a, t, coef, flat, el, o) {
@@ -1188,6 +1190,7 @@ export function simulate(P, seed, log) {
     if (P.balance) d *= (t.kind === 'hero' ? B.pvpScale : t.sum ? B.sumScale : 1) * B.gov;
     d *= o.mult || 1;
     d = Math.max(1, Math.floor(d));
+    if (t.ch && t.ch.reflect && t.rfCast !== B.castId) { t.rfCast = B.castId; t.rfSh = t.shield > 0; } // shielded when the skill arrives
     const dealt = applyDamage(a, t, d, { doom: o.doom, kind, el, x: o.x, ls: (o.ls || 0) + (o.noProc ? 0 : (a.lsAll || 0) * (P.pvp && a.lsPv ? a.lsPv : 1) + (a.sipN ? a.sipN * a.sipV : 0)),
       lsF: !o.noProc && a.lsF ? (a.lsF * coef * (P.pvp && a.lsPv ? a.lsPv : 1)) / psdr / prosdr : 0 });
     if (!o.noProc && t.mp) mobPassiveStacks(t);

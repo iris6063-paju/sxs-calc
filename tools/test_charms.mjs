@@ -185,5 +185,32 @@ const label = (runs, name) => runs.reduce((a, { r }) => a + r.events.filter((e) 
   }
   ok(shadowN > 0 && readyN === shadowN, `Shadow Form: Terminate Shadow cast on the next turn every time (${readyN}/${shadowN})`);
 }
+// Reflective Armor: under a shield, every technique hit taken comes back as a Light counter skill (trig 11480). DMG taken × % +
+// fixed is the base of a normal hit, so the attacker's DEF and skill-DMG reduction cut it: never the raw percentage
+{
+  const duel = (o = {}) => {
+    const st = { mode: 'pvp', roundCap: 6, pvpBalance: false, teams: [
+      [hero({ name: '반사', def: b.def * 2, hp: b.hp * 60, skills: [], charms: [{ id: 10567, rank: 19 }, ...(o.bare ? [] : [{ id: 10513, rank: 20 }])], cell: [10, 9] })],
+      [hero({ name: '공격', def: b.def * (o.def || 2), hp: b.hp * 400, critRes: 90, skills: [{ id: o.skill || 10000, rank: 6 }], cell: [10, 11] })]] };
+    const P = prepare(st), D = P.units.find((u) => u.name === '반사'), A = P.units.find((u) => u.name === '공격'), di = P.units.indexOf(D), ai = P.units.indexOf(A), out = { n: 0, sum: 0, inc: 0, bad: 0, worst: 0, hits: 0, per: 0, plain: 0 };
+    for (let s = 1; s <= 10; s++) {
+      const ev = simulate(P, s, true).events; let inCast = 0, sh = false, cur = 0;
+      for (let i = 0; i < ev.length; i++) {
+        const e = ev[i]; if (e.e === 'shield' && e.t === di) cur = e.sh; if (e.e === 'cast') { inCast = 0; sh = cur > 0; }
+        if (e.e !== 'hit' || e.t !== di || e.a !== ai || e.k === 3) continue;
+        cur = e.sh; if (sh) out.hits++;
+        if (!ev[i + 1] || ev[i + 1].e !== 'ctr') continue;
+        const back = ev[i + 2], want = (e.d * D.ch.reflect + D.ch.reflectF) / (A.psdr || 1) / (A.prosdr || 1) * (D.atk / (D.atk + A.def));
+        inCast++; out.per = Math.max(out.per, inCast); out.n++; out.sum += back.d; out.inc += e.d; if (back.k === 0) { out.plain++; out.worst = Math.max(out.worst, Math.abs(back.d / want - 1)); } // neither blocked nor a crit if (back.t !== ai || back.el !== 'light') out.bad++;
+      }
+    }
+    return out;
+  };
+  const one = duel(), thick = duel({ def: 20 }), many5 = duel({ skill: 10001 }), bare = duel({ bare: 1 });
+  ok(one.plain > 5 && !one.bad && one.worst < 0.01, `Reflective Armor: each reflection is (taken × 269.4% + fixed) through the attacker's DEF and skill-DMG reduction (${one.plain}×, off by ${(one.worst * 100).toFixed(2)}%)`);
+  ok(thick.n > 5 && thick.sum / thick.n < 0.5 * one.sum / one.n, `Reflective Armor: 10× DEF on the attacker cuts it (${Math.round(one.sum / one.n)} → ${Math.round(thick.sum / thick.n)})`);
+  ok(many5.per > 1 && many5.n === many5.hits, `Reflective Armor: one reflection per hit of a multi-hit skill (${many5.n} for ${many5.hits} hits under a shield, up to ${many5.per} in one cast)`);
+  ok(bare.n === 0, 'Reflective Armor: nothing without a shield');
+}
 console.log(bad ? `FAILURES: ${bad}` : 'all charm tests passed');
 process.exit(bad ? 1 : 0);

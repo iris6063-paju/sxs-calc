@@ -322,7 +322,7 @@ function charmTags(c, rank, h) {
       case 'omen': t.push(tag('턴 시작 시 5칸 내 적 50% 취약')); break;
       case 'thunder': t.push(tag('적이 전투 스킬 사용 시 50% 낙뢰')); break;
       case 'mark10': t.push(tag('10회 타격마다 추가 물리 대미지')); break;
-      case 'reflect': t.push(tag(`실드 보유 중 받은 대미지 ${pc(f[1])}${pf('ST:FixedDamageByDamage')} 반사`)); break;
+      case 'reflect': t.push(tag(`실드 보유 중 받은 대미지 ${pc(f[1])}${pf('ST:FixedDamageByDamage')} 반사 (공격자의 방어력 · 저항 · 피해 감소 적용)`)); break;
       // 2026-11-21: modelled from the game hooks
       case 'repel': t.push(tag(`적이 ${f[3]}칸 안에 들어오면 ${Math.round(f[1] * 100)}% ${EL[f[2]].ko} 대미지 ${dmP()} · ${f[4]}칸 넉백`)); break;
       case 'frostGuard': t.push(tag(`전투 스킬 없이 턴 종료 시 빙봉: 받는 대미지 −${pc(f[1])}${pf(RED, '−')}, 다음 턴 시작에 치유${hlP()}`)); break;

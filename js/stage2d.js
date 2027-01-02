@@ -128,8 +128,9 @@ export function createStage2D(canvas, term) {
       }
       case 'ctr': {
         const u = units[ev.u], t = units[ev.t]; if (!u || !t || !u.alive) return 0;
-        if (p.cur) p.cur.ctrN.add(`${uname(u.m)}「${ev.n}」`); else term.line(`  ↩ ${uname(u.m)}「${ev.n}」 → ${uname(t.m)}`, '#ffcf8a'); popLabel(`↩ ${ev.n}`, '#ffb347', u);
-        if (!u.m.pet) { faceTo(u, t.x); setAnim(u, 'attack'); const L = Math.hypot(t.x - u.x, t.y - u.y) || 1; u.lx = (t.x - u.x) / L; u.ly = (t.y - u.y) / L; } const far = Math.abs(t.x - u.x) > TW * 1.7 || Math.abs(t.y - u.y) > TH * 1.7; ACT[far ? 'phantomblade' : 'slash'](ctxOf(u, [t], { el: 'light', sh: 'S' }), { P: PAL.gold, n: 2 }); return 0.24;
+        const ck = `${uname(u.m)}「${ev.n}」`, again = p.cur && p.cur.ctrN.has(ck); // one per hit of a multi-hit skill: named once, then quick
+        if (p.cur) p.cur.ctrN.add(ck); else term.line(`  ↩ ${uname(u.m)}「${ev.n}」 → ${uname(t.m)}`, '#ffcf8a'); if (!again) popLabel(`↩ ${ev.n}`, '#ffb347', u);
+        if (!u.m.pet) { faceTo(u, t.x); setAnim(u, 'attack'); const L = Math.hypot(t.x - u.x, t.y - u.y) || 1; u.lx = (t.x - u.x) / L; u.ly = (t.y - u.y) / L; } const far = Math.abs(t.x - u.x) > TW * 1.7 || Math.abs(t.y - u.y) > TH * 1.7; ACT[far ? 'phantomblade' : 'slash'](ctxOf(u, [t], { el: 'light', sh: 'S' }), { P: PAL.gold, n: again ? 1 : 2 }); return again ? 0.08 : 0.24;
       }
       case 'heal': { const t = units[ev.t]; t.hp = ev.hp; popNum('+' + fmt(ev.v), '#8dffab', t, { rim: '#125a30' }); if (!p.cur || !p.cur.sup) kit.healFx(F, t, PAL.none); p.hooks.onHp && p.hooks.onHp(); return 0.07; }
       case 'shield': { const t = units[ev.t]; t.sh = ev.sh; popNum('실드 +' + fmt(ev.v), '#cfeaff', t, { small: 1, rim: '#1f4a78' }); return 0.07; }
